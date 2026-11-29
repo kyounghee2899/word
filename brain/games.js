@@ -874,7 +874,169 @@ window.BR_GAMES = (function () {
     }
   };
 
-  const list = [symbol, coding, compare, digits, grid, nback, stroop, switcher, gonogo, trail, hanoi, tiles];
+  /* =====================================================================
+   * 실행기능 7. 순서대로 낱말 찾기 (글자숲) — 주의집중 · 행동 억제
+   * 기호와 비슷한 가짜 낱말이 섞인 글자판에서, 눈에 띄는 낱말이 아니라 목록 순서대로 찾습니다.
+   * 순서를 어기고 다른 낱말을 먼저 고르면 '순서 실수'(억제 실수)로 기록합니다.
+   * ===================================================================== */
+  const WS_BANK = {
+    '나라': ['프랑스', '스위스', '대한민국', '영국', '미국', '중국', '인도', '그리스', '이탈리아', '러시아', '일본', '태국', '칠레', '독일', '캐나다', '브라질', '멕시코', '이집트', '호주', '스페인', '몽골', '베트남'],
+    '과일': ['사과', '바나나', '포도', '딸기', '수박', '참외', '복숭아', '키위', '망고', '자두', '앵두', '레몬', '체리', '파인애플', '블루베리', '석류', '오렌지', '멜론'],
+    '동물': ['호랑이', '사자', '코끼리', '기린', '원숭이', '토끼', '거북이', '고양이', '강아지', '다람쥐', '펭귄', '하마', '얼룩말', '캥거루', '판다', '여우', '부엉이', '돌고래'],
+    '채소': ['당근', '오이', '감자', '고구마', '양파', '배추', '시금치', '호박', '가지', '토마토', '상추', '버섯', '브로콜리', '옥수수', '양배추', '파프리카'],
+    '탈것': ['자동차', '기차', '비행기', '자전거', '버스', '택시', '지하철', '오토바이', '헬리콥터', '트럭', '유모차', '킥보드', '잠수함', '구급차', '소방차', '여객선'],
+    '학용품': ['연필', '지우개', '공책', '가위', '크레파스', '색연필', '필통', '스케치북', '물감', '볼펜', '형광펜', '테이프', '클립', '각도기', '컴퍼스', '풀통'],
+    '운동': ['축구', '야구', '농구', '배구', '수영', '태권도', '줄넘기', '달리기', '탁구', '스키', '체조', '배드민턴', '볼링', '스케이트', '씨름', '양궁'],
+    '직업': ['의사', '경찰관', '소방관', '선생님', '요리사', '과학자', '화가', '가수', '농부', '기자', '조종사', '미용사', '간호사', '건축가', '판사', '작가'],
+    '수학': ['삼각형', '사각형', '원기둥', '분수', '소수', '곱셈', '나눗셈', '덧셈', '뺄셈', '직각', '각도', '들이', '무게', '넓이', '둘레', '평균', '약수', '배수', '수직선', '대칭']
+  };
+  // [가로칸, 세로칸, 낱말 수, 방향(h 가로·v 세로·d 대각선), 기호 비율, 가짜 낱말 수]
+  const WS = [null, [6, 6, 3, 'h', 0, 0], [7, 7, 4, 'hv', 0, 1], [8, 8, 5, 'hv', 0.08, 1], [9, 9, 5, 'hv', 0.1, 2], [9, 10, 6, 'hv', 0.12, 2], [10, 10, 7, 'hv', 0.12, 3], [10, 11, 8, 'hvd', 0.14, 3], [11, 12, 8, 'hvd', 0.15, 4], [12, 13, 9, 'hvd', 0.15, 4], [12, 14, 10, 'hvd', 0.16, 5]];
+  const WS_SYMS = ['♥', '♦', '♣', '♠'];
+  const WS_COMMON = '가나다라마바사아자차카타파하고노도로모보소오조초코토포호구누두루무부수우주추투푸후기니디리미비시이지치키티피히개대래매배새재태해강장상방당명정성영금은들산원국선감약참원타들'.split('');
+  const WS_DIR = { h: [0, 1], v: [1, 0], d: [1, 1] };
+  function wsCount(g, w) {
+    const R0 = g.length, C0 = g[0].length, rev = w.split('').reverse().join('');
+    let n = 0;
+    for (const [dr, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) for (let r = 0; r < R0; r++) for (let c = 0; c < C0; c++) {
+      let s = '';
+      for (let i = 0; i < w.length; i++) { const rr = r + dr * i, cc = c + dc * i; if (rr < 0 || rr >= R0 || cc < 0 || cc >= C0) { s = null; break; } s += g[rr][cc]; }
+      if (s === w) n++; if (s === rev && rev !== w) n++;
+    }
+    return n;
+  }
+  function wsBuild(L) {
+    const [C, Rr, n, dirs, sym, lures] = WS[L];
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const cat = pick(Object.keys(WS_BANK));
+      const words = shuffle(WS_BANK[cat].filter(w => w.length >= 2 && w.length <= Math.min(C, Rr) - (L <= 2 ? 1 : 0))).slice(0, n);
+      if (words.length < n) continue;
+      const g = Array.from({ length: Rr }, () => Array(C).fill(null));
+      const cellsOf = {}; let ok = true;
+      for (const w of words.slice().sort((a, b) => b.length - a.length)) {
+        let done = false;
+        for (let t = 0; t < 300 && !done; t++) {
+          const [dr, dc] = WS_DIR[pick(dirs.split(''))];
+          const r0 = R(Rr - dr * (w.length - 1)), c0 = R(C - dc * (w.length - 1));
+          let fit = true;
+          for (let i = 0; i < w.length; i++) { const ch = g[r0 + dr * i][c0 + dc * i]; if (ch != null && ch !== w[i]) { fit = false; break; } }
+          if (!fit) continue;
+          cellsOf[w] = [];
+          for (let i = 0; i < w.length; i++) { g[r0 + dr * i][c0 + dc * i] = w[i]; cellsOf[w].push([r0 + dr * i, c0 + dc * i]); }
+          done = true;
+        }
+        if (!done) { ok = false; break; }
+      }
+      if (!ok) continue;
+      const wordChars = words.join('').split('');
+      for (let k = 0; k < lures; k++) {        // 비슷한 가짜 낱말: 앞부분만 있거나 한 글자가 다름
+        const w = pick(words.filter(x => x.length >= 3)) || pick(words);
+        const i = R(w.length);
+        const lw = (w.length >= 3 && Math.random() < 0.45) ? w.slice(0, -1) : w.slice(0, i) + pick(WS_COMMON.concat(wordChars).filter(ch => ch !== w[i])) + w.slice(i + 1);
+        for (let t = 0; t < 120; t++) {
+          const [dr, dc] = WS_DIR[pick(dirs.split(''))];
+          const r0 = R(Rr - dr * (lw.length - 1)), c0 = R(C - dc * (lw.length - 1));
+          let fit = true;
+          for (let j = 0; j < lw.length; j++) if (g[r0 + dr * j][c0 + dc * j] != null) { fit = false; break; }
+          if (!fit) continue;
+          for (let j = 0; j < lw.length; j++) g[r0 + dr * j][c0 + dc * j] = lw[j];
+          break;
+        }
+      }
+      for (let r = 0; r < Rr; r++) for (let c = 0; c < C; c++) if (g[r][c] == null) g[r][c] = Math.random() < sym ? pick(WS_SYMS) : Math.random() < 0.35 ? pick(wordChars) : pick(WS_COMMON);
+      if (words.every(w => wsCount(g, w) === 1)) return { g, words, cellsOf, cat, C, Rr };
+    }
+    return null;
+  }
+  const WS_COL = ['#FF7A45', '#2E9BFF', '#9B5CF6', '#12B76A', '#FFB400', '#F0447A', '#0BA5B5', '#7C5CFA', '#E5602B', '#1A7FE0'];
+  const wordsearch = {
+    id: 'wordsearch', name: '순서대로 낱말 찾기', domain: 'ef', icon: '🔤', max: 10, lowerBetter: true,
+    initLevel: g => ({ '7세': 1, '초1': 2, '초2': 3, '초3': 4, '초4': 5, '초5': 6, '초6': 7, '중1+': 8, '중1 이상': 8 })[g] || 1,
+    short: '글자숲에서 낱말을 보이는 대로가 아니라 목록 순서대로 찾기',
+    how: ['위에 나온 <b>“지금 찾을 낱말”</b>만 찾아요. 다른 낱말이 먼저 눈에 띄어도 <b>참고 순서대로!</b>', '낱말의 <b>첫 글자에서 끝 글자까지 손가락으로 쭉</b> 그어요. (첫 글자 → 끝 글자를 차례로 눌러도 돼요)', '♥♦♣ 기호와 <b>비슷한 가짜 낱말</b>에 속지 마세요. 가로·세로, 높은 레벨에서는 대각선도 있어요.'],
+    tip: '찾을 낱말의 첫 글자를 속으로 말하면서 한 줄씩 차례로 훑어요. 다른 낱말이 보이면 “지금은 아니야”라고 말하고 넘어가요.',
+    play(ctx) {
+      let L = Math.min(10, Math.max(1, ctx.st.level)), P = null;
+      while (!P && L >= 1) { P = wsBuild(L); if (!P) L--; }
+      const { g, words, cellsOf, cat, C, Rr } = P;
+      let cur = 0, orderErr = 0, wrong = 0, done = false;
+      const t0 = now();
+      const target = h('div', { class: 'ws-target' });
+      const listEl = h('div', { class: 'ws-list' }, words.map(w => h('span', { class: 'ws-w' }, w)));
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const over = document.createElementNS(svgNS, 'svg'); over.setAttribute('class', 'ws-over'); over.setAttribute('viewBox', `0 0 ${C * 100} ${Rr * 100}`); over.setAttribute('preserveAspectRatio', 'none');
+      const selLine = document.createElementNS(svgNS, 'line'); selLine.setAttribute('class', 'ws-sel'); over.append(selLine);
+      const gridEl = h('div', { class: 'ws-grid', style: `grid-template-columns:repeat(${C},1fr);grid-template-rows:repeat(${Rr},1fr)` });
+      const cells = [];
+      for (let r = 0; r < Rr; r++) for (let c = 0; c < C; c++) {
+        const ch = g[r][c], el = h('span', { class: 'ws-c' + (WS_SYMS.includes(ch) ? ' sym' : ''), 'data-r': r, 'data-c': c }, ch);
+        cells.push(el); gridEl.append(el);
+      }
+      const board = h('div', { class: 'ws-board' }, gridEl, over);
+      const boardWrap = h('div', { class: 'ws-wrap' }, board);
+      ctx.stage.append(h('div', { class: 'g-col fill ws' }, h('div', { class: 'ws-head' }, h('small', null, `주제: ${cat}`), target), listEl, boardWrap));
+      // 판 크기: 남은 공간에 꽉 차는 정사각 칸
+      const fit = () => {
+        const cs = Math.max(20, Math.floor(Math.min(boardWrap.clientWidth / C, boardWrap.clientHeight / Rr)));
+        board.style.width = cs * C + 'px'; board.style.height = cs * Rr + 'px'; board.style.fontSize = Math.round(cs * 0.5) + 'px';
+      };
+      fit();
+      function drawList() {
+        target.innerHTML = cur < words.length ? `<small>지금 찾을 낱말 · ${cur + 1}/${words.length}</small><b>${words[cur]}</b>` : '<small>완료</small><b>다 찾았어요!</b>';
+        [...listEl.children].forEach((el, i) => { el.className = 'ws-w' + (i < cur ? ' found' : i === cur ? ' now' : ''); });
+        ctx.hud({ score: cur });
+      }
+      const cellAt = (x, y) => { const el = document.elementFromPoint(x, y); const c = el && el.closest && el.closest('.ws-c'); return c && gridEl.contains(c) ? [+c.dataset.r, +c.dataset.c] : null; };
+      const lineCells = (a, b) => {
+        const dr = Math.sign(b[0] - a[0]), dc = Math.sign(b[1] - a[1]), n = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+        if (!(a[0] === b[0] || a[1] === b[1] || Math.abs(b[0] - a[0]) === Math.abs(b[1] - a[1]))) return null;
+        return [...Array(n + 1)].map((_, i) => [a[0] + dr * i, a[1] + dc * i]);
+      };
+      const setLine = (el, a, b) => { el.setAttribute('x1', a[1] * 100 + 50); el.setAttribute('y1', a[0] * 100 + 50); el.setAttribute('x2', b[1] * 100 + 50); el.setAttribute('y2', b[0] * 100 + 50); };
+      let start = null, dragging = false, hl = [];
+      const clearHl = () => { hl.forEach(([r, c]) => cells[r * C + c].classList.remove('hl')); hl = []; selLine.style.display = 'none'; };
+      const showSel = b => { clearHl(); const cs = lineCells(start, b) || [start]; hl = cs; cs.forEach(([r, c]) => cells[r * C + c].classList.add('hl')); selLine.style.display = ''; setLine(selLine, start, lineCells(start, b) ? b : start); };
+      function judge(a, b) {
+        clearHl(); start = null;
+        const cs = lineCells(a, b);
+        if (!cs || cs.length < 2) { return; }
+        const s = cs.map(([r, c]) => g[r][c]).join(''), rs = s.split('').reverse().join('');
+        const idx = words.findIndex((w, i) => i >= cur && (w === s || w === rs));
+        if (idx === cur) {
+          const ln = document.createElementNS(svgNS, 'line'); ln.setAttribute('class', 'ws-found'); ln.style.stroke = WS_COL[cur % WS_COL.length]; setLine(ln, cs[0], cs[cs.length - 1]); over.insertBefore(ln, selLine);
+          cs.forEach(([r, c]) => cells[r * C + c].classList.add('got'));
+          cur++; ctx.fb(true); drawList();
+          if (cur === words.length) { done = true; ctx.later(finish, 700); }
+        } else if (idx > cur) { orderErr++; ctx.fb(false); ctx.msg(`순서대로! 지금은 “${words[cur]}” 차례`, 1300, "ws-msg"); }
+        else { wrong++; ctx.fb(false); }
+      }
+      gridEl.addEventListener('pointerdown', e => {
+        if (done) return; const cell = cellAt(e.clientX, e.clientY); if (!cell) return;
+        e.preventDefault();
+        if (start && !dragging) { judge(start, cell); return; }   // 두 번 눌러 고르기
+        start = cell; dragging = true; showSel(cell);
+        try { gridEl.setPointerCapture(e.pointerId); } catch (er) { }
+      });
+      gridEl.addEventListener('pointermove', e => { if (!dragging || !start) return; const cell = cellAt(e.clientX, e.clientY); if (cell) showSel(cell); });
+      const up = e => {
+        if (!dragging) return; dragging = false;
+        const cell = cellAt(e.clientX, e.clientY);
+        if (cell && (cell[0] !== start[0] || cell[1] !== start[1])) judge(start, cell);   // 그어서 고르기
+      };
+      gridEl.addEventListener('pointerup', up); gridEl.addEventListener('pointercancel', () => { dragging = false; });
+      const cap = 360;
+      ctx.every(() => { const t = (now() - t0) / 1000; ctx.hud({ frac: Math.max(0, 1 - t / cap), label: `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` }); if (t >= cap && !done) { done = true; finish(); } }, 250);
+      function finish() {
+        const t = Math.round((now() - t0) / 100) / 10, N = words.length, all = cur === N;
+        const up = all && orderErr === 0 && wrong <= 1 && t <= N * 14, down = !all || orderErr + wrong >= 4;
+        const delta = adapt(ctx.st, 10, up, down);
+        ctx.finish(result({ score: all ? t : 999, label: all ? `${t}초` : `${cur}/${N}개 찾음`, sub: `${N}개 순서대로 · 순서 실수 ${orderErr} · 잘못 고름 ${wrong}`, acc: N ? cur / (cur + orderErr + wrong || 1) : 0, delta, metrics: { n: N, found: cur, orderErr, wrong, cat } }));
+      }
+      drawList();
+    }
+  };
+
+  const list = [symbol, coding, compare, digits, grid, nback, stroop, switcher, gonogo, trail, hanoi, tiles, wordsearch];
   const byId = {}; list.forEach(g => { byId[g.id] = g; });
   return { list, byId, DOMAINS: { ps: { name: '처리속도', color: 'var(--ps)', desc: '보고 판단하고 손으로 반응하는 속도' }, wm: { name: '작업기억', color: 'var(--wm)', desc: '머릿속에 잠깐 담아 두고 바꾸는 힘' }, ef: { name: '실행기능', color: 'var(--ef)', desc: '참기·규칙 바꾸기·계획하기' } }, symSVG, h };
 })();

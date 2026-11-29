@@ -14,6 +14,8 @@
   let S;
   try { S = JSON.parse(localStorage.getItem(KEY)) || blank(); } catch (e) { S = blank(); }
   S.settings = Object.assign(blank().settings, S.settings || {});
+  // 루틴 길이를 직접 정한 적 없는 학습자는 새 기본값(7개, 약 20분)으로
+  (S.profiles || []).forEach(p => { if (!p.sizeSet) p.size = 7; });
   let storageOk = true;
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); storageOk = true; } catch (e) { storageOk = false; } }
 
@@ -31,7 +33,7 @@
   const uid = () => Math.random().toString(36).slice(2, 9);
   const cur = () => S.profiles.find(p => p.id === S.cur) || null;
   function newProfile(name, grade, color) {
-    const p = { id: uid(), name, grade, color: color || 'pink', created: today(), size: 4, exclude: [], games: {}, sessions: [], days: {} };
+    const p = { id: uid(), name, grade, color: color || 'pink', created: today(), size: DEFAULT_SIZE, sizeSet: false, exclude: [], games: {}, sessions: [], days: {} };
     S.profiles.push(p); S.cur = p.id; save(); return p;
   }
   const gst = (p, gid) => p.games[gid] || (p.games[gid] = { level: 1 });
@@ -46,22 +48,35 @@
    * 매일: 처리속도 1 + 작업기억 1 + 실행기능 1 (+ 4·5번째는 실행기능·작업기억에서 번갈아)
    * 연습한 날 수를 기준으로 돌아가며 골라 첫 5일 안에 모든 활동을 만납니다. */
   function pool(p, d) { return GAMES.filter(g => g.domain === d && !p.exclude.includes(g.id)).map(g => g.id); }
+  // 매일 꼭 하는 활동: 순서대로 낱말 찾기(주의집중·행동 억제). 관리에서 끄면 빠집니다.
+  const FEATURED = 'wordsearch';
+  const DEFAULT_SIZE = 7;
+  const SIZES = [[4, '4개', '9~12분'], [5, '5개', '11~14분'], [6, '6개', '13~17분'], [7, '7개', '15~20분']];
+  // 활동별 대략 걸리는 시간(분, 설명 화면 포함)
+  const MIN = { symbol: 1.5, coding: 1.5, compare: 1.5, digits: 2.5, grid: 2.5, nback: 1.8, stroop: 1.3, switch: 1.5, gonogo: 1.5, trail: 2, hanoi: 3.5, tiles: 4, wordsearch: 3.5 };
+  const sizeOf = p => Math.min(7, Math.max(4, p.size || DEFAULT_SIZE));
   function computePlan(p) {
     const n = Object.keys(p.days).filter(k => k !== today() && (p.days[k].done || []).length).length;
-    const ps = pool(p, 'ps'), wm = pool(p, 'wm'), ef = pool(p, 'ef');
+    const size = sizeOf(p), feat = !p.exclude.includes(FEATURED);
+    const ps = pool(p, 'ps'), wm = pool(p, 'wm'), efAll = pool(p, 'ef');
+    const ef = efAll.filter(x => x !== FEATURED).length ? efAll.filter(x => x !== FEATURED) : efAll;
     const plan = [];
     const take = (arr, i) => { if (!arr.length) return; const left = arr.filter(x => !plan.includes(x)); if (left.length) plan.push(left[i % left.length]); };
+    // 기본: 처리속도 1 + 작업기억 1 + 실행기능 1 + 낱말 찾기(매일)
     take(ps, n); take(wm, n); take(ef, n);
-    if (p.size >= 4) take(n % 2 ? wm : ef, n + 2);
-    if (p.size >= 5) take(n % 2 ? ef : wm, n + 1);
-    if (p.size >= 4 && plan.length < p.size) take(ps, n + 1);
+    if (feat) plan.push(FEATURED);
+    // 늘린 만큼: 작업기억/실행기능(번갈아) → 처리속도 → 나머지 영역 → 실행기능
+    const extras = [n % 2 ? wm : ef, ps, n % 2 ? ef : wm, ef, wm, ps];
+    for (const arr of extras) { if (plan.length >= size) break; take(arr, n + 2 + plan.length); }
     return plan;
   }
   function todayRec(p) {
     const t = today();
     if (!p.days[t]) p.days[t] = { plan: computePlan(p), done: [] };
-    if (!p.days[t].plan || !p.days[t].plan.length) p.days[t].plan = computePlan(p);
-    return p.days[t];
+    const r = p.days[t];
+    // 아직 시작 전이면, 설정이 바뀐 경우(길이·매일 활동) 새 구성으로 다시 짬
+    if (!r.plan || !r.plan.length || (!(r.done || []).length && (r.plan.length !== computePlan(p).length || (!p.exclude.includes(FEATURED) && !r.plan.includes(FEATURED))))) r.plan = computePlan(p);
+    return r;
   }
   const isComplete = r => !!(r && r.plan && r.plan.length && r.plan.every(g => (r.done || []).includes(g)));
   function streak(p) {
@@ -211,7 +226,7 @@
     const hero = h('section', { class: 'hero-card' + (allDone ? ' done' : '') },
       h('div', { class: 'hero-l' },
         h('span', { class: 'eyebrow' }, allDone ? '오늘 루틴 완료' : '오늘의 루틴'),
-        h('h2', null, allDone ? '멋져요! 내일 또 만나요' : doneN ? `${total - doneN}개만 더 하면 끝!` : `${total}개 · 약 ${Math.max(6, total * 2 + 2)}분`),
+        h('h2', null, allDone ? '멋져요! 내일 또 만나요' : doneN ? `${total - doneN}개만 더 하면 끝!` : `${total}개 · 약 ${Math.round(r.plan.reduce((a, g) => a + (MIN[g] || 2), 0))}분`),
         h('div', { class: 'pill-row' }, h('span', { class: 'pill flame' }, ic('flame', 15), `${st}일 연속`), h('span', { class: 'pill' }, `${doneN}/${total} 완료`)),
         !allDone && nextG
           ? h('button', { class: 'btn white lg', onclick: () => intro(nextG, true) }, ic('play', 18), doneN ? '이어서 하기' : '루틴 시작')
@@ -249,7 +264,7 @@
   function intro(gid, fromRoutine) {
     const g = GAME[gid], p = cur(), st = ensureInit(p, gid);
     const last = p.sessions.filter(s => s.g === gid).slice(-1)[0];
-    const dur = g.sec ? `${g.sec}초` : gid === 'hanoi' || gid === 'tiles' ? '2~4분' : gid === 'trail' ? '1~2분' : '약 2분';
+    const dur = g.sec ? `${g.sec}초` : gid === 'hanoi' || gid === 'tiles' || gid === 'wordsearch' ? '2~4분' : gid === 'trail' ? '1~2분' : '약 2분';
     const lvDots = h('div', { class: 'lvdots', 'aria-label': `레벨 ${st.level} / ${g.max}` }, [...Array(g.max)].map((_, i) => h('i', { class: i < st.level ? 'on' : '' })));
     screen('intro ' + g.domain,
       h('div', { class: 'bar-top' }, h('button', { class: 'icon-btn', 'aria-label': '돌아가기', onclick: () => go(view) }, ic('back', 20))),
@@ -596,11 +611,11 @@
     fr.readAsText(file);
   }
   function studentDetail(p) {
-    let grade = p.grade, color = p.color || 'pink', size = p.size;
+    let grade = p.grade, color = p.color || 'pink', size = sizeOf(p);
     const name = h('input', { class: 'inp', value: p.name, maxlength: 12 });
     const gradeRow = h('div', { class: 'chips' }, GRADES.concat(GRADES.includes(p.grade) ? [] : [p.grade]).map(g => h('button', { class: 'chip' + (g === grade ? ' on' : ''), onclick: ev => { grade = g; [...gradeRow.children].forEach(c => c.classList.toggle('on', c === ev.currentTarget)); } }, g)));
     const colorRow = h('div', { class: 'swatches' }, COLORS.map(c => h('button', { class: 'sw' + (c === color ? ' on' : ''), style: `--a:${UI.PALETTE[c][0]};--b:${UI.PALETTE[c][1]}`, onclick: ev => { color = c; [...colorRow.children].forEach(x => x.classList.toggle('on', x === ev.currentTarget)); } })));
-    const sizeRow = h('div', { class: 'seg' }, [[3, '짧게 3개', '약 6분'], [4, '기본 4개', '약 10분'], [5, '길게 5개', '약 13분']].map(([v, t, s]) => h('button', { class: 'seg-b' + (v === size ? ' on' : ''), onclick: ev => { size = v; [...sizeRow.children].forEach(c => c.classList.toggle('on', c === ev.currentTarget)); } }, h('b', null, t), h('small', null, s))));
+    const sizeRow = h('div', { class: 'seg four' }, SIZES.map(([v, t, s]) => h('button', { class: 'seg-b' + (v === size ? ' on' : ''), onclick: ev => { size = v; [...sizeRow.children].forEach(c => c.classList.toggle('on', c === ev.currentTarget)); } }, h('b', null, t), h('small', null, s))));
     const ex = GAMES.map(g => [g, toggle(!p.exclude.includes(g.id))]);
     const lvInputs = GAMES.map(g => [g, h('select', { class: 'inp sm' }, [...Array(g.max)].map((_, i) => h('option', { value: i + 1, ...(i + 1 === gst(p, g.id).level ? { selected: '' } : {}) }, `Lv.${i + 1}`)))]);
     const rep = report(p);
@@ -610,7 +625,7 @@
       h('button', { class: 'btn pri lg wide', onclick: () => copyText(rep) }, ic('copy', 18), '리포트 복사 (카톡에 붙여 넣기)'),
       h('div', { class: 'sub-h' }, '기본 정보'),
       h('div', { class: 'form' }, h('label', { class: 'fld' }, h('span', null, '이름'), name), h('div', { class: 'fld' }, h('span', null, '학년'), gradeRow), h('div', { class: 'fld' }, h('span', null, '브레니 색깔'), colorRow)),
-      h('div', { class: 'sub-h' }, '하루 루틴 길이'), sizeRow,
+      h('div', { class: 'sub-h' }, '하루 루틴 길이'), sizeRow, h('p', { class: 'fine' }, '“순서대로 낱말 찾기”는 매일 들어가고, 나머지는 영역을 골고루 돌아가며 채워요.'),
       h('div', { class: 'sub-h' }, '루틴에 넣을 활동'),
       h('p', { class: 'fine' }, '끄면 오늘의 루틴에서 빠져요(자유 연습에는 남아요). 영역마다 하나 이상은 켜 두세요.'),
       h('div', { class: 'tg-list' }, ex.map(([g, c]) => h('label', { class: 'set-row' }, h('span', { class: 'tg-n' }, tile(g.id, 30), h('b', null, g.name)), c))),
@@ -624,7 +639,7 @@
     const m = modal(`${p.name} 관리`, body, [['닫기', null], ['저장', () => {
       const exNew = ex.filter(([, c]) => !c.checked).map(([g]) => g.id);
       if (['ps', 'wm', 'ef'].some(d => GAMES.filter(g => g.domain === d).every(g => exNew.includes(g.id)))) { toast('영역마다 활동을 하나 이상 켜 두세요.'); return false; }
-      p.name = name.value.trim() || p.name; p.grade = grade; p.color = color; p.size = size; p.exclude = exNew;
+      p.name = name.value.trim() || p.name; p.grade = grade; p.color = color; if (size !== sizeOf(p)) p.sizeSet = true; p.size = size; p.exclude = exNew;
       lvInputs.forEach(([g, s]) => { gst(p, g.id).level = +s.value; });
       const tr = p.days[today()];
       if (tr && !(tr.done || []).length) tr.plan = computePlan(p);
@@ -641,10 +656,10 @@
     shell(
       h('header', { class: 'top' }, h('div', null, h('p', { class: 'top-date' }, '보호자 · 선생님이 먼저 읽어 주세요'), h('h1', null, '안내'))),
       section('하루 루틴은 이렇게 돌아가요',
-        h('div', { class: 'flow' }, [['ps', '처리속도'], ['wm', '작업기억'], ['ef', '실행기능'], ['mix', '+1 번갈아']].map(([d, t], i) => h('div', { class: 'flow-s ' + d }, h('b', null, i + 1), t))),
+        h('div', { class: 'flow' }, [['ps', '처리속도 2'], ['wm', '작업기억 2'], ['ef', '실행기능 2'], ['ws', '낱말 찾기 매일']].map(([d, t], i) => h('div', { class: 'flow-s ' + d }, h('b', null, i + 1), t))),
         h('ul', { class: 'plain' },
-          li('하루 약 10분 · ', '활동 하나는 1~3분이고, 하루 4개가 기본이에요(관리에서 3~5개로 조절).'),
-          li('골고루 · ', '연습한 날 수에 따라 활동이 돌아가며 나와 첫 일주일 안에 모든 활동을 만나요.'),
+          li('하루 15~20분 · ', '활동 하나는 1~4분이고, 하루 7개가 기본이에요(관리에서 4~7개로 조절).'),
+          li('골고루 · ', '“순서대로 낱말 찾기”는 주의집중·행동 억제 연습이라 매일 들어가고, 나머지는 연습한 날 수에 따라 돌아가며 나와요.'),
           li('자동 난이도 · ', '정확도 90% 이상이면서 속도 기준을 넘으면 한 단계 오르고, 75% 아래면 내려가요. 늘 “조금 어려운” 수준을 유지해요.'),
           li('계단식 기억 · ', '숫자·위치 기억은 맞히면 한 자리 늘고 틀리면 한 자리 줄어요.'))),
       section(`활동 ${GAMES.length}가지`, h('div', { class: 'gd-wrap' }, dom('ps'), dom('wm'), dom('ef'))),
@@ -658,7 +673,7 @@
         h('ul', { class: 'plain' },
           h('li', null, '이 앱은 연습 도구이며 ', h('b', null, '지능·발달 검사가 아닙니다'), '. 레벨은 같은 아이의 변화를 보는 용도이고, 다른 아이와 비교하거나 진단에 쓰지 마세요.'),
           h('li', null, '연구 결과를 보면 이런 훈련으로 ', h('b', null, '연습한 과제와 비슷한 과제'), '의 실력은 꾸준히 오르지만, 성적이나 지능까지 넓게 오른다는 근거는 아직 엇갈립니다. 독서·운동·수면과 함께하는 보조 루틴으로 생각해 주세요.'),
-          h('li', null, '활동은 신경심리 연구에서 널리 쓰이는 과제 유형(기호 찾기·기호 바꾸기·숫자 따라 말하기·위치 기억·N-back·스트룹·규칙 전환·Go/No-go·선 잇기·하노이의 탑)과 자기 점검형 짝 맞추기 방식을 본떠 새로 만든 것으로, 특정 책이나 검사 문항을 옮긴 것이 아닙니다.'),
+          h('li', null, '활동은 신경심리 연구에서 널리 쓰이는 과제 유형(기호 찾기·기호 바꾸기·숫자 따라 말하기·위치 기억·N-back·스트룹·규칙 전환·Go/No-go·선 잇기·하노이의 탑)과 자기 점검형 짝 맞추기, 글자숲 낱말 찾기 방식을 본떠 새로 만든 것으로, 특정 책이나 검사 문항을 옮긴 것이 아닙니다.'),
           h('li', null, '주의집중이나 학습에 지속적인 어려움이 보이면 전문가 상담을 권합니다.'))),
       section('앱으로 설치하기', h('ul', { class: 'plain' },
         li('안드로이드·PC · ', '오늘 화면의 “설치” 버튼, 또는 브라우저 메뉴 ⋮ → “앱 설치”.'),
