@@ -4,6 +4,7 @@
   const { list: GAMES, byId: GAME, DOMAINS, h } = window.BR_GAMES;
   const UI = window.BR_UI;
   const KEY = 'brainRoutine.v1';
+  const APP_VERSION = '2026.11.29';   // 화면에 보이는 버전(고칠 때마다 올림)
   const $app = document.getElementById('app');
   const DCOL = { ps: 'var(--ps)', wm: 'var(--wm)', ef: 'var(--ef)' };
   const GRADES = ['7세', '초1', '초2', '초3', '초4', '초5', '초6', '중1+'];
@@ -571,7 +572,12 @@
           act('download', '백업 받기', () => download(`브레인루틴_백업_${today()}.json`, JSON.stringify(S))),
           h('label', { class: 'act' }, h('span', { class: 'act-ic', html: UI.svg('upload', 20) }), '불러오기', h('input', { type: 'file', accept: '.json,application/json', style: 'display:none', onchange: e => restore(e.target.files[0]) })),
           act('table', '엑셀 CSV', () => download(`브레인루틴_기록_${today()}.csv`, csv(), 'text/csv;charset=utf-8')))),
-      section('설정', settingsForm()));
+      section('설정', settingsForm()),
+      h('p', { class: 'fine center' }, `앱 버전 ${APP_VERSION} · 활동 ${GAMES.length}가지`, ' · ', h('button', { class: 'link', onclick: hardRefresh }, '최신 버전으로 새로고침')));
+  }
+  async function hardRefresh() {
+    try { if ('caches' in window) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } const regs = navigator.serviceWorker ? await navigator.serviceWorker.getRegistrations() : []; await Promise.all(regs.map(r => r.update().catch(() => { }))); } catch (e) { }
+    location.reload();
   }
   function addStudentModal() {
     let grade = '초3', color = COLORS[S.profiles.length % COLORS.length];
@@ -683,7 +689,7 @@
       section('기기 · 저장', h('ul', { class: 'plain' },
         li('기기 · ', '태블릿·휴대폰·PC 모두 돼요. PC에서는 ←/→(F/J), 숫자키, 스페이스바로도 할 수 있어요.'),
         li('저장 · ', '기록은 이 기기에만 저장되고 밖으로 보내지 않아요. 브라우저 기록을 지우면 사라지니 관리에서 백업을 받아 두세요.'))),
-      h('p', { class: 'fine center' }, '브레인 루틴 · 하루 10분 두뇌 루틴'));
+      h('p', { class: 'fine center' }, `브레인 루틴 · 버전 ${APP_VERSION}`));
   }
 
   /* ---------- 앱으로 설치 (PWA) ---------- */
@@ -712,7 +718,9 @@
 
   /* ---------- 시작 ---------- */
   if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { }));
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update().catch(() => { })).catch(() => { }));
+    let reloaded = false; const hadController = !!navigator.serviceWorker.controller;   // 처음 방문이 아니라 '업데이트'일 때만 새로고침
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloaded || active || !hadController) return; if (navigator.serviceWorker.controller) { try { if (sessionStorage.getItem('br-reloaded')) return; sessionStorage.setItem('br-reloaded', '1'); } catch (e) { } reloaded = true; location.reload(); } });
   }
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); } catch (e) { }
   if (location.hash === '#teacher') go('teacher'); else go('home');
