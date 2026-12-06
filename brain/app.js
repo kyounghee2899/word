@@ -4,7 +4,7 @@
   const { list: GAMES, byId: GAME, DOMAINS, h } = window.BR_GAMES;
   const UI = window.BR_UI;
   const KEY = 'brainRoutine.v1';
-  const APP_VERSION = '2026.11.29';   // 화면에 보이는 버전(고칠 때마다 올림)
+  const APP_VERSION = '2026.12.06';   // 화면에 보이는 버전(고칠 때마다 올림)
   const $app = document.getElementById('app');
   const DCOL = { ps: 'var(--ps)', wm: 'var(--wm)', ef: 'var(--ef)' };
   const GRADES = ['7세', '초1', '초2', '초3', '초4', '초5', '초6', '중1+'];
@@ -54,7 +54,7 @@
   const DEFAULT_SIZE = 7;
   const SIZES = [[4, '4개', '9~12분'], [5, '5개', '11~14분'], [6, '6개', '13~17분'], [7, '7개', '15~20분']];
   // 활동별 대략 걸리는 시간(분, 설명 화면 포함)
-  const MIN = { symbol: 1.5, coding: 1.5, compare: 1.5, digits: 2.5, grid: 2.5, nback: 1.8, stroop: 1.3, switch: 1.5, gonogo: 1.5, trail: 2, hanoi: 3.5, tiles: 4, wordsearch: 3.5 };
+  const MIN = { symbol: 1.5, coding: 1.5, compare: 1.5, digits: 2.5, grid: 2.5, nback: 1.8, stroop: 1.3, switch: 1.5, gonogo: 1.5, trail: 2, hanoi: 3.5, tiles: 4, wordsearch: 3.5, oddfind: 2.5, findme: 3 };
   const sizeOf = p => Math.min(7, Math.max(4, p.size || DEFAULT_SIZE));
   function computePlan(p) {
     const n = Object.keys(p.days).filter(k => k !== today() && (p.days[k].done || []).length).length;
@@ -265,7 +265,7 @@
   function intro(gid, fromRoutine) {
     const g = GAME[gid], p = cur(), st = ensureInit(p, gid);
     const last = p.sessions.filter(s => s.g === gid).slice(-1)[0];
-    const dur = g.sec ? `${g.sec}초` : gid === 'hanoi' || gid === 'tiles' || gid === 'wordsearch' ? '2~4분' : gid === 'trail' ? '1~2분' : '약 2분';
+    const dur = g.sec ? `${g.sec}초` : gid === 'hanoi' || gid === 'tiles' || gid === 'wordsearch' || gid === 'findme' ? '2~4분' : gid === 'oddfind' ? '1~3분' : gid === 'trail' ? '1~2분' : '약 2분';
     const lvDots = h('div', { class: 'lvdots', 'aria-label': `레벨 ${st.level} / ${g.max}` }, [...Array(g.max)].map((_, i) => h('i', { class: i < st.level ? 'on' : '' })));
     screen('intro ' + g.domain,
       h('div', { class: 'bar-top' }, h('button', { class: 'icon-btn', 'aria-label': '돌아가기', onclick: () => go(view) }, ic('back', 20))),
@@ -298,7 +298,8 @@
     $app.replaceChildren(wrap);
     const onKey = e => { if (!alive) return; if (e.key === 'Escape') { quit.click(); return; } keyFns.forEach(f => f(e)); };
     document.addEventListener('keydown', onKey);
-    const cleanup = () => { alive = false; timers.forEach(clearTimeout); ivs.forEach(clearInterval); document.removeEventListener('keydown', onKey); keyFns = []; try { speechSynthesis.cancel(); } catch (e) { } active = null; };
+    const cleanups = [];
+    const cleanup = () => { alive = false; cleanups.forEach(f => { try { f(); } catch (e) { } }); timers.forEach(clearTimeout); ivs.forEach(clearInterval); document.removeEventListener('keydown', onKey); keyFns = []; try { speechSynthesis.cancel(); } catch (e) { } active = null; };
     const abort = () => { cleanup(); const snap = JSON.parse(snapshot); Object.keys(st).forEach(k => { if (!(k in snap)) delete st[k]; }); Object.assign(st, snap); go(view); };
     const t0 = Date.now();
     let combo = 0;
@@ -324,7 +325,7 @@
       miss() { stage.classList.remove('fb-miss'); void stage.offsetWidth; stage.classList.add('fb-miss'); sfx.miss(); combo = 0; },
       msg(t, ms, cls) { const el = h('div', { class: 'flash-msg' + (cls ? ' ' + cls : '') }, t); stage.append(el); ctx.later(() => el.remove(), ms || 900); },
       say(title, sub, ms) { overlay.replaceChildren(h('div', { class: 'ov-box' }, h('b', null, title), sub ? h('span', null, sub) : null)); overlay.classList.add('on'); sfx.blip(); return ctx.wait(ms || 1500).then(() => { overlay.classList.remove('on'); }); },
-      speak, sfx, onKey(fn) { keyFns.push(fn); },
+      speak, sfx, onKey(fn) { keyFns.push(fn); }, onCleanup(fn) { cleanups.push(fn); },
       finish(res) {
         if (!alive) return; cleanup();
         res.delta = res.delta || 0;
@@ -679,7 +680,7 @@
         h('ul', { class: 'plain' },
           h('li', null, '이 앱은 연습 도구이며 ', h('b', null, '지능·발달 검사가 아닙니다'), '. 레벨은 같은 아이의 변화를 보는 용도이고, 다른 아이와 비교하거나 진단에 쓰지 마세요.'),
           h('li', null, '연구 결과를 보면 이런 훈련으로 ', h('b', null, '연습한 과제와 비슷한 과제'), '의 실력은 꾸준히 오르지만, 성적이나 지능까지 넓게 오른다는 근거는 아직 엇갈립니다. 독서·운동·수면과 함께하는 보조 루틴으로 생각해 주세요.'),
-          h('li', null, '활동은 신경심리 연구에서 널리 쓰이는 과제 유형(기호 찾기·기호 바꾸기·숫자 따라 말하기·위치 기억·N-back·스트룹·규칙 전환·Go/No-go·선 잇기·하노이의 탑)과 자기 점검형 짝 맞추기, 글자숲 낱말 찾기 방식을 본떠 새로 만든 것으로, 특정 책이나 검사 문항을 옮긴 것이 아닙니다.'),
+          h('li', null, '활동은 신경심리 연구에서 널리 쓰이는 과제 유형(기호 찾기·기호 바꾸기·숫자 따라 말하기·위치 기억·N-back·스트룹·규칙 전환·Go/No-go·선 잇기·하노이의 탑)과 자기 점검형 짝 맞추기, 글자숲 낱말 찾기, 다른 글자 찾기, 낱말 세기 방식을 본떠 새로 만든 것으로, 특정 책이나 검사 문항을 옮긴 것이 아닙니다.'),
           h('li', null, '주의집중이나 학습에 지속적인 어려움이 보이면 전문가 상담을 권합니다.'))),
       section('앱으로 설치하기', h('ul', { class: 'plain' },
         li('안드로이드·PC · ', '오늘 화면의 “설치” 버튼, 또는 브라우저 메뉴 ⋮ → “앱 설치”.'),

@@ -17,6 +17,8 @@ window.BR_UI = (function () {
     hanoi: '<path d="M12 3v16.5M3.5 20.5h17M7 16.5h10M8.5 12.5h7M10 8.5h4"/>',
     tiles: '<rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2"/><path d="M13.8 16.9l2.2 2.2 4-4.4"/>',
     wordsearch: '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><rect x="6.2" y="9.3" width="11.6" height="5.4" rx="2.7"/><path d="M7 6.5h.01M12 6.5h.01M17 6.5h.01M7 17.5h.01M12 17.5h.01M17 17.5h.01" stroke-width="2.6"/>',
+    oddfind: '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><path d="M7.5 8h.01M12 8h.01M16.5 8h.01M7.5 12h.01M16.5 12h.01M7.5 16h.01M12 16h.01M16.5 16h.01" stroke-width="2.6"/><circle cx="12" cy="12" r="2.6"/>',
+    findme: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/>',
     home: '<path d="M3.5 10.5 12 3.8l8.5 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-4v-6h-6v6H5A1.5 1.5 0 0 1 3.5 19z"/>',
     apps: '<rect x="3.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2.2"/>',
     chart: '<path d="M5 19.5v-7M12 19.5V5M19 19.5v-10"/>',
