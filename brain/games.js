@@ -64,6 +64,26 @@ window.BR_GAMES = (function () {
     };
   }
 
+  /* 글자판을 남은 화면에 꼭 맞추기: 실제 화면 끝 기준, 화면 회전·글꼴 로딩 때 다시 맞춤 */
+  function fitBoard(ctx, wrap, board, C, Rr, minCell) {
+    const fit = () => {
+      if (!wrap.isConnected) return;
+      const top = wrap.getBoundingClientRect().top;
+      const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+      const avH = Math.max(80, Math.min(wrap.clientHeight || 9999, vh - top - 18));
+      const avW = wrap.clientWidth;
+      const cs = Math.max(minCell || 18, Math.floor(Math.min(avW / C, avH / Rr)));
+      board.style.width = cs * C + 'px'; board.style.height = cs * Rr + 'px'; board.style.fontSize = Math.round(cs * 0.5) + 'px';
+    };
+    fit();
+    ctx.later(fit, 60); ctx.later(fit, 400);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fit());
+    if (window.ResizeObserver) { const ro = new ResizeObserver(() => fit()); ro.observe(wrap); ctx.later(() => { }, 0); ctx.onCleanup && ctx.onCleanup(() => ro.disconnect()); }
+    window.addEventListener('resize', fit);
+    ctx.onCleanup && ctx.onCleanup(() => window.removeEventListener('resize', fit));
+    return fit;
+  }
+
   /* ---------- 기호(SVG) 36개: 바깥 모양 6 × 안쪽 표시 6 ---------- */
   const SHAPES = [
     '<circle cx="20" cy="20" r="15"/>',
@@ -974,13 +994,8 @@ window.BR_GAMES = (function () {
       }
       const board = h('div', { class: 'ws-board' }, gridEl, over);
       const boardWrap = h('div', { class: 'ws-wrap' }, board);
-      ctx.stage.append(h('div', { class: 'g-col fill ws' }, h('div', { class: 'ws-head' }, h('small', null, `주제: ${cat}`), target), listEl, boardWrap));
-      // 판 크기: 남은 공간에 꽉 차는 정사각 칸
-      const fit = () => {
-        const cs = Math.max(20, Math.floor(Math.min(boardWrap.clientWidth / C, boardWrap.clientHeight / Rr)));
-        board.style.width = cs * C + 'px'; board.style.height = cs * Rr + 'px'; board.style.fontSize = Math.round(cs * 0.5) + 'px';
-      };
-      fit();
+      ctx.stage.append(h('div', { class: 'g-col fill ws' }, h('div', { class: 'ws-side' }, h('div', { class: 'ws-head' }, h('small', null, `주제: ${cat}`), target), listEl), boardWrap));
+      fitBoard(ctx, boardWrap, board, C, Rr, 18);   // 판 크기: 남은 화면에 꽉 차는 정사각 칸
       function drawList() {
         target.innerHTML = cur < words.length ? `<small>지금 찾을 낱말 · ${cur + 1}/${words.length}</small><b>${words[cur]}</b>` : '<small>완료</small><b>다 찾았어요!</b>';
         [...listEl.children].forEach((el, i) => { el.className = 'ws-w' + (i < cur ? ' found' : i === cur ? ' now' : ''); });
@@ -1036,7 +1051,191 @@ window.BR_GAMES = (function () {
     }
   };
 
-  const list = [symbol, coding, compare, digits, grid, nback, stroop, switcher, gonogo, trail, hanoi, tiles, wordsearch];
+  /* =====================================================================
+   * 처리속도 4. 다른 글자 찾기 — 비슷한 글자 사이에서 목표 글자를 빠짐없이 찾기(시각적 주의력)
+   * 다 찾았다고 하면 못 찾은 개수만 알려 주고 한 번 더 찾게 합니다(스스로 점검). 첫 확인 결과로 평가합니다.
+   * ===================================================================== */
+  const OD_TIER = [null,
+    [['8', '4'], ['1', '5'], ['ㄱ', 'ㅎ'], ['O', 'X'], ['2', '7']],
+    [['8', '9'], ['6', '9'], ['ㅂ', 'ㅁ'], ['E', 'F'], ['3', '8'], ['1', '7']],
+    [['b', 'd'], ['p', 'q'], ['ㅈ', 'ㅊ'], ['M', 'N'], ['6', '8'], ['ㄷ', 'ㅌ'], ['5', '6']],
+    [['m', 'n'], ['ㅓ', 'ㅕ'], ['O', 'Q'], ['ㅐ', 'ㅔ'], ['u', 'v'], ['ㅂ', 'ㅍ'], ['C', 'G']]];
+  const OD_EXTRA = { '8': ['3', '0', '6'], '9': ['6', '0'], '6': ['5', '0', 'b'], '1': ['7', 'l'], 'b': ['h', 'p'], 'd': ['q', 'o'], 'p': ['b', 'q'], 'q': ['g', 'd'], 'ㅈ': ['ㅅ', 'ㅊ'], 'ㅊ': ['ㅈ', 'ㅎ'], 'M': ['W', 'N'], 'N': ['H', 'M'], 'ㄷ': ['ㄹ', 'ㄴ'], 'ㅌ': ['ㄹ', 'ㄷ'], 'm': ['n', 'r'], 'n': ['h', 'u'], 'ㅓ': ['ㅏ', 'ㅕ'], 'ㅕ': ['ㅑ', 'ㅓ'], 'O': ['D', 'C'], 'Q': ['O', 'G'], 'ㅐ': ['ㅒ', 'ㅖ'], 'ㅔ': ['ㅖ', 'ㅐ'], 'u': ['n', 'v'], 'v': ['y', 'u'], 'ㅂ': ['ㅁ', 'ㅃ'], 'ㅍ': ['ㅂ', 'ㅌ'], 'C': ['O', 'G'], 'G': ['C', 'Q'], '5': ['6', 'S'], '3': ['8', 'B'], '7': ['1', 'T'] };
+  // [가로, 세로, 글자쌍 단계, 목표 수 최소, 최대, 비슷한 방해 글자 추가]
+  const OD = [null, [6, 7, 1, 4, 6, 0], [7, 8, 1, 5, 8, 0], [8, 9, 2, 6, 9, 0], [8, 10, 2, 8, 11, 0], [9, 11, 3, 8, 12, 0], [9, 12, 3, 10, 13, 0], [10, 12, 3, 10, 14, 1], [10, 13, 4, 11, 15, 1], [11, 14, 4, 12, 16, 1], [12, 15, 4, 13, 18, 1]];
+  const oddfind = {
+    id: 'oddfind', name: '다른 글자 찾기', domain: 'ps', icon: '🔎', max: 10, lowerBetter: true,
+    initLevel: g => ({ '7세': 1, '초1': 2, '초2': 3, '초3': 4, '초4': 5, '초5': 6, '초6': 7, '중1+': 8, '중1 이상': 8 })[g] || 1,
+    short: '비슷한 글자들 사이에서 목표 글자를 빠짐없이 찾기',
+    how: ['위에 나온 <b>찾을 글자</b>를 판에서 <b>모두</b> 찾아 눌러요. 잘못 누르면 한 번 더 눌러 지워요.', '<b>왼쪽 위부터 한 줄씩</b> 차례로 훑어요. 여기저기 보면 빠뜨려요.', '다 찾았으면 <b>“다 찾았어요”</b>. 못 찾은 게 있으면 개수를 알려 주니 한 번 더 찾아요.'],
+    tip: '손가락으로 줄을 따라가며 한 칸씩 확인해요. 한 줄이 끝나면 다음 줄 맨 앞으로! 빠르게보다 빠짐없이가 먼저예요.',
+    play(ctx) {
+      const L = Math.min(10, Math.max(1, ctx.st.level)), [C, Rr, tier, tmin, tmax, extra] = OD[L];
+      let [base, target] = pick(OD_TIER[tier]); if (Math.random() < 0.5 && tier >= 2) [base, target] = [target, base];
+      const ex = extra && OD_EXTRA[base] ? pick(OD_EXTRA[base].filter(x => x !== target)) : null;
+      const N = C * Rr, nT = between(tmin, tmax);
+      const tpos = new Set(distinct(nT, [...Array(N).keys()]));
+      const chars = [...Array(N)].map((_, i) => tpos.has(i) ? target : (ex && Math.random() < 0.18 ? ex : base));
+      const marked = new Set();
+      let retried = false, firstMiss = null, firstFa = 0, done = false;
+      const t0 = now();
+      const info = h('div', { class: 'od-info' });
+      const head = h('div', { class: 'od-head' }, h('div', { class: 'od-target' }, h('small', null, '찾을 글자'), h('b', null, target)), info);
+      const gridEl = h('div', { class: 'od-grid', style: `grid-template-columns:repeat(${C},1fr);grid-template-rows:repeat(${Rr},1fr)` });
+      const cells = chars.map((ch, i) => { const el = h('button', { class: 'od-c', onpointerdown: tap(() => toggle(i)) }, ch); gridEl.append(el); return el; });
+      const board = h('div', { class: 'od-board' }, gridEl), wrap = h('div', { class: 'ws-wrap' }, board);
+      const btn = h('button', { class: 'btn pri lg wide', onclick: () => submit() }, '다 찾았어요');
+      ctx.stage.append(h('div', { class: 'g-col fill od ws' }, h('div', { class: 'ws-side' }, head), wrap, btn));
+      fitBoard(ctx, wrap, board, C, Rr, 20);
+      const draw = () => { info.innerHTML = `표시한 글자 <b>${marked.size}</b>개`; ctx.hud({ score: marked.size }); };
+      function toggle(i) { if (done) return; marked.has(i) ? marked.delete(i) : marked.add(i); cells[i].classList.toggle('on', marked.has(i)); ctx.sfx.tap(); draw(); }
+      function submit() {
+        if (done) return;
+        const miss = [...tpos].filter(i => !marked.has(i)), fa = [...marked].filter(i => !tpos.has(i));
+        if (firstMiss == null) { firstMiss = miss.length; firstFa = fa.length; }
+        if ((miss.length || fa.length) && !retried) {
+          retried = true; ctx.fb(false);
+          const parts = []; if (miss.length) parts.push(`못 찾은 글자 ${miss.length}개`); if (fa.length) parts.push(`잘못 표시 ${fa.length}개`);
+          ctx.msg(`${parts.join(', ')}! 한 번 더 찾아봐요`, 1800, 'ws-msg');
+          btn.textContent = '이제 다 찾았어요';
+          return;
+        }
+        done = true;
+        miss.forEach(i => cells[i].classList.add('miss')); fa.forEach(i => cells[i].classList.add('bad'));
+        ctx.fb(!miss.length && !fa.length);
+        ctx.later(finish, miss.length || fa.length ? 1600 : 500);
+      }
+      const cap = 240;
+      ctx.every(() => { const t = (now() - t0) / 1000; ctx.hud({ frac: Math.max(0, 1 - t / cap), label: `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` }); if (t >= cap && !done) { retried = true; submit(); } }, 250);
+      function finish() {
+        const t = Math.round((now() - t0) / 100) / 10, fm = firstMiss || 0;
+        const hits = nT - fm, acc = nT ? Math.max(0, (hits - firstFa) / nT) : 0;
+        const up = fm === 0 && firstFa === 0 && t <= nT * 4 + N * 0.15, down = fm + firstFa >= 3;
+        const delta = adapt(ctx.st, 10, up, down);
+        ctx.finish(result({ score: t, label: fm === 0 && firstFa === 0 ? `${t}초 · 한 번에 모두!` : `${t}초`, sub: `“${target}” ${nT}개 · 첫 확인에서 못 찾음 ${fm} · 잘못 표시 ${firstFa}`, acc, delta, metrics: { target, base, n: nT, firstMiss: fm, firstFa, retried } }));
+      }
+      draw();
+    }
+  };
+
+  /* =====================================================================
+   * 처리속도 5. 나를 찾아줘 — 이어진 글자 속에서 보기 낱말과 똑같은 것만 찾기(비슷한 가짜 낱말 참기)
+   * 가짜 낱말은 비슷한 자음·모음으로 한 글자를 바꾸거나(선생님→선샘님), 글자 순서를 바꿔 만듭니다.
+   * ===================================================================== */
+  const HB = 0xAC00;
+  const dec = ch => { const c = ch.charCodeAt(0) - HB; return c < 0 || c > 11171 ? null : [Math.floor(c / 588), Math.floor((c % 588) / 28), c % 28]; };
+  const com = (l, v, t) => String.fromCharCode(HB + (l * 21 + v) * 28 + t);
+  // 초성 ㄱ0 ㄴ2 ㄷ3 ㄹ5 ㅁ6 ㅂ7 ㅅ9 ㅇ11 ㅈ12 ㅊ14 ㅋ15 ㅌ16 ㅍ17 ㅎ18 / 중성 ㅏ0 ㅐ1 ㅑ2 ㅓ4 ㅔ5 ㅕ6 ㅗ8 ㅜ13 ㅡ18 ㅣ20 / 종성 없음0 ㄴ4 ㄹ8 ㅁ16 ㅇ21
+  const SIM_L = { 0: [15], 15: [0], 3: [16, 2], 16: [3], 7: [17, 6], 17: [7], 6: [7], 9: [12], 12: [9, 14], 14: [12], 11: [18], 18: [11], 2: [3], 5: [2] };
+  const SIM_V = { 0: [2, 4], 2: [0], 4: [0, 6], 6: [4], 8: [13], 13: [8, 18], 18: [13], 1: [5], 5: [1], 20: [18] };
+  const SIM_T = { 0: [4], 4: [0, 21, 16], 16: [21, 4], 21: [16, 4], 8: [0] };
+  function similarSyl(ch) {
+    const d = dec(ch); if (!d) return null;
+    const o = [];
+    (SIM_L[d[0]] || []).forEach(l => o.push(com(l, d[1], d[2])));
+    (SIM_V[d[1]] || []).forEach(v => o.push(com(d[0], v, d[2])));
+    (SIM_T[d[2]] || []).forEach(t => o.push(com(d[0], d[1], t)));
+    return o.length ? pick(o) : null;
+  }
+  function lureOf(w) {
+    const r = Math.random();
+    if (r < 0.7) for (let t = 0; t < 12; t++) { const i = R(w.length), s = similarSyl(w[i]); if (s && s !== w[i]) return w.slice(0, i) + s + w.slice(i + 1); }
+    if (r < 0.88 && w.length >= 2) { const i = R(w.length - 1), a = w.split(''); [a[i], a[i + 1]] = [a[i + 1], a[i]]; const s = a.join(''); if (s !== w) return s; }
+    return w.slice(0, -1) + pick(WS_COMMON.filter(c => c !== w[w.length - 1]));
+  }
+  // [낱말 길이 최소, 최대, 가로, 세로, 정답 수 최소, 최대, 가짜 낱말 수]
+  const FM = [null, [2, 2, 8, 3, 2, 3, 2], [2, 3, 9, 3, 2, 4, 3], [2, 3, 10, 4, 3, 4, 4], [3, 3, 10, 4, 3, 5, 5], [3, 3, 11, 5, 3, 5, 6], [3, 4, 12, 5, 4, 6, 7], [3, 4, 12, 6, 4, 6, 8], [3, 4, 13, 6, 4, 7, 9], [3, 5, 14, 6, 5, 7, 10], [3, 5, 14, 7, 5, 8, 12]];
+  function fmBuild(L) {
+    const [lmin, lmax, C, Rr, omin, omax, nl] = FM[L];
+    const all = [...new Set(Object.values(WS_BANK).flat())].filter(w => w.length >= lmin && w.length <= lmax && /^[가-힣]+$/.test(w));
+    for (let a = 0; a < 300; a++) {
+      const w = pick(all), N = C * Rr, occ = between(omin, omax), arr = new Array(N).fill(null);
+      const put = s => {
+        for (let t = 0; t < 200; t++) {
+          const st = R(N - s.length + 1);
+          let ok = true; for (let j = -1; j <= s.length; j++) { const k = st + j; if (k >= 0 && k < N && arr[k] != null) { ok = false; break; } }
+          if (!ok) continue;
+          for (let j = 0; j < s.length; j++) arr[st + j] = s[j];
+          return true;
+        }
+        return false;
+      };
+      let ok = true;
+      for (let k = 0; k < occ && ok; k++) ok = put(w);
+      if (!ok) continue;
+      for (let k = 0; k < nl; k++) { const lw = lureOf(w); if (lw !== w) put(lw); }
+      const pool = w.split('').concat(w.split('').map(c => similarSyl(c) || c), WS_COMMON);
+      for (let i = 0; i < N; i++) if (arr[i] == null) arr[i] = Math.random() < 0.55 ? pick(pool.slice(0, w.length * 2)) : pick(pool);
+      const str = arr.join(''), starts = [];
+      for (let i = 0; i + w.length <= N; i++) if (str.substr(i, w.length) === w) starts.push(i);
+      if (starts.length === occ && starts.every((s, i) => i === 0 || s >= starts[i - 1] + w.length)) return { w, arr, starts, C, Rr };
+    }
+    return null;
+  }
+  const findme = {
+    id: 'findme', name: '나를 찾아줘', domain: 'ps', icon: '🎯', max: 10, lowerBetter: false,
+    initLevel: g => ({ '7세': 1, '초1': 2, '초2': 3, '초3': 4, '초4': 5, '초5': 6, '초6': 7, '중1+': 8, '중1 이상': 8 })[g] || 1,
+    short: '이어진 글자 속에서 보기 낱말과 똑같은 것만 찾기',
+    how: ['<b>보기 낱말</b>과 글자 하나까지 <b>똑같은 것</b>만 찾아 눌러요. 낱말 아무 글자나 눌러도 돼요.', '<b>선샘님, 생선님</b>처럼 비슷한 가짜에 속지 마세요. 글자가 줄을 넘어 이어지기도 해요.', '다 찾았으면 <b>“다 찾았어요”</b>. 못 찾은 게 있으면 한 번 더 기회가 있어요. 3번 해요.'],
+    tip: '보기 낱말을 속으로 또박또박 읽고, 첫 글자를 찾으면 나머지 글자를 하나씩 맞춰 봐요. 줄 끝에서 다음 줄로 이어지는지도 확인!',
+    async play(ctx) {
+      const L = Math.min(10, Math.max(1, ctx.st.level)), rounds = L <= 2 ? 2 : 3;
+      let tot = 0, firstMissT = 0, faT = 0, retriedAny = false;
+      const t0 = now();
+      const roundEl = h('small', null), word = h('b', null), info = h('div', { class: 'od-info' });
+      const head = h('div', { class: 'od-head' }, h('div', { class: 'od-target fm' }, roundEl, word), info);
+      const board = h('div', { class: 'fm-board' }), wrap = h('div', { class: 'ws-wrap' }, board);
+      const btn = h('button', { class: 'btn pri lg wide' }, '다 찾았어요');
+      ctx.stage.append(h('div', { class: 'g-col fill od ws' }, h('div', { class: 'ws-side' }, head), wrap, btn));
+      const cap = 360; let capped = false, curResolve = null;   // 제한 시간: 6분
+      ctx.every(() => { const t = (now() - t0) / 1000; ctx.hud({ frac: Math.max(0, 1 - t / cap) }); if (t >= cap && !capped) { capped = true; if (curResolve) curResolve(); } }, 500);
+      for (let r = 0; r < rounds && !capped; r++) {
+        let P = null, LL = L; while (!P && LL >= 1) { P = fmBuild(LL); LL--; }
+        const { w, arr, starts, C, Rr } = P;
+        tot += starts.length;
+        roundEl.textContent = `보기 낱말 · ${r + 1}/${rounds}`; word.textContent = w;
+        ctx.hud({ label: `${r + 1}/${rounds}` });
+        const gridEl = h('div', { class: 'fm-grid', style: `grid-template-columns:repeat(${C},1fr);grid-template-rows:repeat(${Rr},1fr)` });
+        const found = new Set();
+        const cells = arr.map((ch, i) => { const el = h('button', { class: 'fm-c', onpointerdown: tap(() => hit(i)) }, ch); gridEl.append(el); return el; });
+        board.replaceChildren(gridEl);
+        fitBoard(ctx, wrap, board, C, Rr, 22);
+        let fa = 0, retried = false, firstMiss = null;
+        const draw = () => { info.innerHTML = `찾은 낱말 <b>${found.size}</b>개`; };
+        const occOf = i => starts.find(s => i >= s && i < s + w.length);
+        function hit(i) {
+          const s = occOf(i);
+          if (s != null) {
+            if (found.has(s)) return;
+            found.add(s);
+            for (let j = 0; j < w.length; j++) cells[s + j].classList.add('got', ...(j === 0 ? ['gs'] : []), ...(j === w.length - 1 ? ['ge'] : []));
+            ctx.fb(true); draw();
+          } else { fa++; cells[i].classList.remove('no'); void cells[i].offsetWidth; cells[i].classList.add('no'); ctx.fb(false); }
+        }
+        draw();
+        await new Promise(res => {
+          curResolve = () => { firstMiss = firstMiss == null ? starts.filter(s => !found.has(s)).length : firstMiss; btn.onclick = null; res(); };
+          btn.textContent = '다 찾았어요';
+          btn.onclick = () => {
+            const miss = starts.filter(s => !found.has(s));
+            if (firstMiss == null) firstMiss = miss.length;
+            if (miss.length && !retried) { retried = true; retriedAny = true; ctx.fb(false); ctx.msg(`아직 ${miss.length}개 더 있어요! 줄 끝까지 다시 봐요`, 1800, 'ws-msg'); btn.textContent = '이제 다 찾았어요'; return; }
+            btn.onclick = null;
+            miss.forEach(s => { for (let j = 0; j < w.length; j++) cells[s + j].classList.add('miss'); });
+            ctx.later(res, miss.length ? 1500 : 500);
+          };
+        });
+        firstMissT += firstMiss || 0; faT += fa;
+      }
+      btn.onclick = null;
+      const t = Math.round((now() - t0) / 1000), hits = tot - firstMissT;
+      const acc = tot ? Math.max(0, (hits - faT) / tot) : 0;
+      const delta = adapt(ctx.st, 10, firstMissT === 0 && faT <= 1 && t <= rounds * 45, firstMissT + faT >= 4);
+      ctx.finish(result({ score: Math.round(acc * 100), label: `${hits}/${tot}개 한 번에`, sub: `가짜에 속음 ${faT}번 · 다시 찾기 ${retriedAny ? '있음' : '없음'} · ${t}초`, acc, delta, metrics: { total: tot, firstMiss: firstMissT, fa: faT } }));
+    }
+  };
+
+  const list = [symbol, coding, compare, oddfind, findme, digits, grid, nback, stroop, switcher, gonogo, trail, hanoi, tiles, wordsearch];
   const byId = {}; list.forEach(g => { byId[g.id] = g; });
   return { list, byId, DOMAINS: { ps: { name: '처리속도', color: 'var(--ps)', desc: '보고 판단하고 손으로 반응하는 속도' }, wm: { name: '작업기억', color: 'var(--wm)', desc: '머릿속에 잠깐 담아 두고 바꾸는 힘' }, ef: { name: '실행기능', color: 'var(--ef)', desc: '참기·규칙 바꾸기·계획하기' } }, symSVG, h };
 })();

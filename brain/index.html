@@ -489,7 +489,17 @@ p{margin:0}
 .ws-w{font-size:13.5px;font-weight:750;padding:4px 10px;border-radius:999px;background:var(--surface);color:var(--muted);border:1px solid var(--line)}
 .ws-w.now{background:var(--ef-soft);color:var(--ef-deep);border-color:var(--ef);box-shadow:0 0 0 2px var(--ef) inset}
 .ws-w.found{text-decoration:line-through;text-decoration-thickness:2px;opacity:.55}
-.ws-wrap{flex:1;min-height:0;width:100%;display:flex;align-items:flex-start;justify-content:center}
+.ws{min-height:0;overflow:hidden}
+.ws-side{width:100%;display:flex;flex-direction:column;align-items:center;gap:10px}
+@media (orientation: landscape) and (min-width:820px){
+  .play .stage{max-width:1180px}
+  .ws{display:grid;grid-template-columns:minmax(220px,300px) 1fr;align-items:stretch;gap:20px}
+  .ws-side{justify-content:center}
+  .ws-list{flex-direction:column;align-items:stretch;max-height:100%;overflow:auto}
+  .ws-w{text-align:center}
+  .ws-wrap{height:100%;align-items:center}
+}
+.ws-wrap{flex:1;min-height:0;width:100%;display:flex;align-items:flex-start;justify-content:center;overflow:auto}
 .ws-board{position:relative;background:var(--surface);border-radius:14px;box-shadow:var(--sh2);border:1.5px solid var(--line2);overflow:hidden}
 .ws-grid{position:absolute;inset:0;display:grid;touch-action:none;user-select:none;-webkit-user-select:none}
 .ws-c{display:grid;place-items:center;font-weight:700;color:var(--ink);border-right:1px solid var(--line);border-bottom:1px solid var(--line);line-height:1;cursor:pointer}
@@ -500,6 +510,33 @@ p{margin:0}
 .ws-found{stroke-width:74;stroke-linecap:round;fill:none;opacity:.32}
 .flash-msg.ws-msg{top:118px;background:var(--bad);color:#fff;font-size:17px}
 .ws-sel{stroke:var(--ef);stroke-width:78;stroke-linecap:round;opacity:.22;display:none}
+
+/* 다른 글자 찾기 · 나를 찾아줘 */
+.od-head{display:flex;align-items:center;justify-content:center;gap:14px;width:100%}
+.od-target{display:flex;flex-direction:column;align-items:center;padding:8px 22px 10px;border-radius:18px;background:linear-gradient(145deg,var(--ps2),var(--ps));color:#fff;box-shadow:0 10px 22px -12px var(--ps);min-width:110px}
+.od-target small{font-size:12px;font-weight:700;opacity:.92}
+.od-target b{font-size:34px;font-weight:900;line-height:1.1}
+.od-target.fm b{font-size:26px;letter-spacing:.08em}
+.od-info{font-size:15px;font-weight:700;color:var(--ink2)}
+.od-board,.fm-board{position:relative;background:var(--surface);border-radius:14px;box-shadow:var(--sh2);border:1.5px solid var(--line2);overflow:hidden}
+.od-grid,.fm-grid{position:absolute;inset:0;display:grid}
+.od-c,.fm-c{border:0;background:none;padding:0;color:var(--ink);font-weight:700;font-size:inherit;font-family:inherit;border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:grid;place-items:center;touch-action:manipulation;line-height:1}
+.od-c{font-variant-numeric:tabular-nums}
+.od-c.on{box-shadow:inset 0 0 0 3px var(--ps);border-radius:50%;background:color-mix(in srgb,var(--ps) 14%,transparent)}
+.od-c.miss{box-shadow:inset 0 0 0 3px var(--warn);border-radius:50%;background:color-mix(in srgb,var(--warn) 22%,transparent)}
+.od-c.bad{box-shadow:inset 0 0 0 3px var(--bad);border-radius:50%;background:color-mix(in srgb,var(--bad) 18%,transparent)}
+.fm-c.got{background:color-mix(in srgb,var(--ps) 20%,transparent);color:var(--ps-deep)}
+.fm-c.gs{box-shadow:inset 3px 0 0 var(--ps)} .fm-c.ge{box-shadow:inset -3px 0 0 var(--ps)} .fm-c.gs.ge{box-shadow:inset 3px 0 0 var(--ps),inset -3px 0 0 var(--ps)}
+.fm-c.miss{background:color-mix(in srgb,var(--warn) 26%,transparent)}
+.fm-c.no{animation:noflash .5s}
+@keyframes noflash{0%,60%{background:color-mix(in srgb,var(--bad) 30%,transparent)}100%{background:none}}
+.od>.btn{max-width:420px;flex:none}
+@media (orientation: landscape) and (min-width:820px){
+  .od{grid-template-rows:1fr auto}
+  .od>.ws-side{grid-column:1;grid-row:1}
+  .od>.ws-wrap{grid-column:2;grid-row:1 / span 2}
+  .od>.btn{grid-column:1;grid-row:2;align-self:end}
+}
 
 /* =========================================================
    결과·완료
