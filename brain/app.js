@@ -4,14 +4,14 @@
   const { list: GAMES, byId: GAME, DOMAINS, h } = window.BR_GAMES;
   const UI = window.BR_UI;
   const KEY = 'brainRoutine.v1';
-  const APP_VERSION = '2026.12.06';   // 화면에 보이는 버전(고칠 때마다 올림)
+  const APP_VERSION = '2026.12.09';   // 화면에 보이는 버전(고칠 때마다 올림)
   const $app = document.getElementById('app');
   const DCOL = { ps: 'var(--ps)', wm: 'var(--wm)', ef: 'var(--ef)' };
   const GRADES = ['7세', '초1', '초2', '초3', '초4', '초5', '초6', '중1+'];
   const COLORS = Object.keys(UI.PALETTE);
 
   /* ---------- 저장 ---------- */
-  const blank = () => ({ v: 1, profiles: [], cur: null, settings: { sound: true, voice: false, pin: '0000', academy: '' } });
+  const blank = () => ({ v: 1, profiles: [], cur: null, settings: { sound: true, voice: false, pin: '0000', academy: '', sleepCheck: true, predict: true } });
   let S;
   try { S = JSON.parse(localStorage.getItem(KEY)) || blank(); } catch (e) { S = blank(); }
   S.settings = Object.assign(blank().settings, S.settings || {});
@@ -228,7 +228,7 @@
       h('div', { class: 'hero-l' },
         h('span', { class: 'eyebrow' }, allDone ? '오늘 루틴 완료' : '오늘의 루틴'),
         h('h2', null, allDone ? '멋져요! 내일 또 만나요' : doneN ? `${total - doneN}개만 더 하면 끝!` : `${total}개 · 약 ${Math.round(r.plan.reduce((a, g) => a + (MIN[g] || 2), 0))}분`),
-        h('div', { class: 'pill-row' }, h('span', { class: 'pill flame' }, ic('flame', 15), `${st}일 연속`), h('span', { class: 'pill' }, `${doneN}/${total} 완료`)),
+        h('div', { class: 'pill-row' }, h('span', { class: 'pill flame' }, ic('flame', 15), `${st}일 연속`), h('span', { class: 'pill' }, `${doneN}/${total} 완료`), r.sleep === 'low' ? h('span', { class: 'pill' }, '😴 잠이 부족한 날') : null),
         !allDone && nextG
           ? h('button', { class: 'btn white lg', onclick: () => intro(nextG, true) }, ic('play', 18), doneN ? '이어서 하기' : '루틴 시작')
           : h('button', { class: 'btn white lg', onclick: () => go('free') }, '더 연습하기')),
@@ -262,7 +262,19 @@
   }
 
   /* ---------- 활동 설명 ---------- */
+  const SLEEP = { good: ['happy', '푹 잤어요'], ok: ['calm', '보통이에요'], low: ['tired', '조금밖에 못 잤어요'] };
+  function sleepCheck(then) {
+    const p = cur(), r = todayRec(p);
+    const pickS = k => { r.sleep = k; save(); sfx.tap(); if (k === 'low') toast('괜찮아요! 오늘은 천천히, 정확하게 해 봐요.'); then(); };
+    screen('checkin',
+      h('div', { class: 'bar-top' }, h('button', { class: 'icon-btn', 'aria-label': '돌아가기', onclick: () => go(view) }, ic('back', 20))),
+      h('div', { class: 'ci-hero' }, mascotEl('calm', p.color, 120, 'float'), h('h1', null, '어젯밤 잘 잤나요?'), h('p', null, '잠을 충분히 잤는지에 따라 오늘 점수가 달라질 수 있어요.')),
+      h('div', { class: 'ci-opts' }, Object.entries(SLEEP).map(([k, [mood, t]]) => h('button', { class: 'ci-opt ' + k, onclick: () => pickS(k) }, h('span', { html: UI.mascot(mood, p.color, 64) }), h('b', null, t)))),
+      h('p', { class: 'fine center' }, '초등학생은 하루 9~12시간 자는 것이 권장돼요. (미국수면의학회 권고)'),
+      h('button', { class: 'link center-link', onclick: () => { r.sleep = 'skip'; save(); then(); } }, '건너뛰기'));
+  }
   function intro(gid, fromRoutine) {
+    { const p0 = cur(), r0 = p0 && todayRec(p0); if (fromRoutine && S.settings.sleepCheck && r0 && !r0.sleep) return sleepCheck(() => intro(gid, fromRoutine)); }
     const g = GAME[gid], p = cur(), st = ensureInit(p, gid);
     const last = p.sessions.filter(s => s.g === gid).slice(-1)[0];
     const dur = g.sec ? `${g.sec}초` : gid === 'hanoi' || gid === 'tiles' || gid === 'wordsearch' || gid === 'findme' ? '2~4분' : gid === 'oddfind' ? '1~3분' : gid === 'trail' ? '1~2분' : '약 2분';
@@ -336,7 +348,7 @@
         const r = todayRec(p);
         if (r.plan.includes(gid) && !r.done.includes(gid)) r.done.push(gid);
         save();
-        resultView(gid, s, prevSame, fromRoutine);
+        S.settings.predict ? predictView(gid, s, prevSame, fromRoutine) : resultView(gid, s, prevSame, fromRoutine);
       }
     };
     active = ctx;
@@ -352,6 +364,25 @@
   }
 
   /* ---------- 결과 ---------- */
+  const PRED = [[3, 'happy', '잘한 것 같아요'], [2, 'calm', '보통이에요'], [1, 'tired', '어려웠어요']];
+  function predictView(gid, s, prev, fromRoutine) {
+    const g = GAME[gid], p = cur();
+    const pickP = v => { s.pred = v; save(); sfx.tap(); resultView(gid, s, prev, fromRoutine); };
+    screen('checkin ' + g.domain,
+      h('div', { class: 'ci-hero' }, tile(gid, 64), h('p', { class: 'res-name' }, g.name), h('h1', null, '방금 어땠던 것 같아요?'), h('p', null, '결과를 보기 전에 먼저 예상해 봐요.')),
+      h('div', { class: 'ci-opts' }, PRED.map(([v, mood, t]) => h('button', { class: 'ci-opt', onclick: () => pickP(v) }, h('span', { html: UI.mascot(mood, p.color, 60) }), h('b', null, t), h('small', { html: UI.stars(v) })))),
+      h('button', { class: 'link center-link', onclick: () => resultView(gid, s, prev, fromRoutine) }, '건너뛰기'));
+  }
+  function predCard(s, n) {
+    if (!s.pred) return null;
+    const diff = s.pred - n;
+    const msg = diff === 0 ? ['내 예상이 딱 맞았어요!', '자기 실력을 잘 알고 있어요. 이것도 중요한 힘이에요.', 'ok']
+      : diff < 0 ? ['생각보다 잘했어요!', '조금 더 자신 있게 해도 괜찮아요.', 'up']
+        : ['생각보다 어려웠네요', '다음엔 답하기 전에 한 번 더 확인해 봐요.', 'dn'];
+    return h('section', { class: 'card pred ' + msg[2] },
+      h('div', { class: 'pred-row' }, h('div', null, h('small', null, '내 예상'), h('div', { html: UI.stars(s.pred) })), h('span', { class: 'pred-arrow' }, '→'), h('div', null, h('small', null, '실제 결과'), h('div', { html: UI.stars(n) }))),
+      h('b', null, msg[0]), h('p', null, msg[1]));
+  }
   function resultView(gid, s, prev, fromRoutine) {
     const g = GAME[gid], p = cur(), r = todayRec(p);
     const nextG = r.plan.find(x => !r.done.includes(x));
@@ -382,6 +413,8 @@
         s.acc != null ? statTile('target', '정확도', Math.round(s.acc * 100) + '%') : null,
         s.rt ? statTile('bolt', '반응 속도', (s.rt / 1000).toFixed(2) + '초') : null,
         statTile('clock', '걸린 시간', s.dur + '초')),
+      predCard(s, nStars),
+      todayRec(cur()).sleep === 'low' && s.routine ? h('p', { class: 'fine center' }, '😴 오늘은 잠이 부족한 날이라 점수가 평소보다 낮게 나올 수 있어요.') : null,
       cmp ? h('p', { class: 'muted center small' }, cmp) : null,
       h('section', { class: 'card tip' }, h('span', { class: 'tip-ic', html: UI.svg('bulb', 20) }), h('div', null, h('b', null, '다음 작전'), h('p', null, g.tip))),
       actions);
@@ -522,12 +555,30 @@
     const ups = w.ses.filter(s => s.delta > 0).map(s => GAME[s.g].name);
     if (ups.length) L.push(`- 이번 주 레벨 업: ${[...new Set(ups)].join(', ')}`);
     L.push('');
-    const have = ['ps', 'wm', 'ef'].filter(d => w.dom[d].now != null);
+    // 강점·보완은 기록이 충분하고(영역마다 3회 이상) 차이가 클 때(10점 기준 1.5점 이상)만 말함
+    const enough = d => p.sessions.filter(x => GAME[x.g] && GAME[x.g].domain === d).length >= 3;
+    const have = ['ps', 'wm', 'ef'].filter(d => w.dom[d].now != null && enough(d));
     if (have.length >= 2) {
       const sorted = have.slice().sort((a, b) => w.dom[b].now - w.dom[a].now);
-      L.push(`■ 강점: ${DOMAINS[sorted[0]].name} — ${DOMAINS[sorted[0]].desc}이 안정적입니다.`);
-      const weak = sorted[sorted.length - 1];
-      L.push(`■ 보완: ${DOMAINS[weak].name} — ${HOME_TIP[weak]}`);
+      const top = sorted[0], weak = sorted[sorted.length - 1], gap = w.dom[top].now - w.dom[weak].now;
+      if (gap >= 1.5) {
+        L.push(`■ 강점: ${DOMAINS[top].name} — ${DOMAINS[top].desc}이 다른 영역보다 뚜렷이 앞섭니다(차이 ${gap.toFixed(1)}점).`);
+        L.push(`■ 보완: ${DOMAINS[weak].name} — ${HOME_TIP[weak]}`);
+      } else L.push(`■ 영역 간 차이(${gap.toFixed(1)}점)가 크지 않아 강점·보완을 따로 말하지 않습니다. 고르게 연습하고 있습니다.`);
+    } else L.push('■ 강점·보완은 영역마다 기록이 3회 이상 쌓이면 알려 드립니다.');
+    // 예상과 결과(메타인지)
+    const pr = w.ses.filter(x => x.pred);
+    if (pr.length >= 3) {
+      const hit = pr.filter(x => x.pred === starsOf(x, GAME[x.g])).length, over = pr.filter(x => x.pred > starsOf(x, GAME[x.g])).length;
+      L.push(`■ 스스로 예상: ${pr.length}번 중 ${hit}번 일치(${Math.round(hit / pr.length * 100)}%)` + (over > pr.length / 2 ? ' — 실제보다 잘했다고 예상하는 편이라, 답하기 전 한 번 더 확인하는 습관을 권합니다.' : hit / pr.length >= 0.6 ? ' — 자기 수행을 잘 파악하고 있습니다.' : ''));
+    }
+    // 수면
+    const lowDays = w.days.filter(d => p.days[d] && p.days[d].sleep === 'low');
+    if (lowDays.length) {
+      const accOf = ds => { const xs = w.ses.filter(x => ds.includes(x.d) && x.acc != null); return xs.length >= 3 ? Math.round(xs.reduce((a, x) => a + x.acc, 0) / xs.length * 100) : null; };
+      const goodDays = w.days.filter(d => p.days[d] && ['good', 'ok'].includes(p.days[d].sleep));
+      const a1 = accOf(lowDays), a2 = accOf(goodDays);
+      L.push(`■ 수면: 잠이 부족했던 날 ${lowDays.length}일` + (a1 != null && a2 != null ? ` — 그날 평균 정확도 ${a1}%, 잘 잔 날 ${a2}%` : '') + '. 잠이 부족한 날의 점수는 낮게 나올 수 있습니다.');
     }
     const moods = w.days.map(d => p.days[d] && p.days[d].mood).filter(Boolean);
     if (moods.length) {
@@ -535,7 +586,7 @@
       L.push(`■ 스스로 평가: ${moods.length}일 중 '어려웠어요' ${hard}일` + (hard >= Math.ceil(moods.length / 2) ? ' — 난이도를 한 단계 낮추어 자신감을 먼저 다지는 것을 권합니다.' : ''));
     }
     L.push('');
-    L.push(w.comp >= 5 ? '꾸준한 참여가 가장 큰 성과입니다. 같은 시간에 루틴을 이어 갈 수 있도록 격려해 주세요.' : '주 5일 이상, 같은 시간대 참여를 권장합니다. 하루 10분이면 충분합니다.');
+    L.push(w.comp >= 5 ? '꾸준한 참여가 가장 큰 성과입니다. 같은 시간에 루틴을 이어 갈 수 있도록 격려해 주세요.' : '주 5일 이상, 같은 시간대 참여를 권장합니다. 하루 15~20분이면 충분합니다.');
     L.push('※ 본 리포트는 연습 기록이며 지능·발달 검사 결과가 아닙니다.');
     return L.join('\n').replace(/\n{3,}/g, '\n\n');
   }
@@ -593,14 +644,16 @@
   function settingsForm() {
     const ac = h('input', { class: 'inp', placeholder: '리포트 머리말 (예: 학원 이름, 비워도 됨)', value: S.settings.academy || '' });
     const pin = h('input', { class: 'inp', placeholder: '새 비밀번호 (숫자 4~8자리)', inputmode: 'numeric', maxlength: 8, type: 'password' });
-    const voice = toggle(S.settings.voice), sound = toggle(S.settings.sound);
+    const voice = toggle(S.settings.voice), sound = toggle(S.settings.sound), slp = toggle(S.settings.sleepCheck !== false), prd = toggle(S.settings.predict !== false);
     const row = (t, s, el) => h('label', { class: 'set-row' }, h('span', null, h('b', null, t), s ? h('small', null, s) : null), el);
     return h('div', { class: 'form' },
       row('효과음', '정답·오답 소리', sound),
       row('숫자 읽어 주기', '숫자 기억에서 기기 음성으로 읽기', voice),
+      row('컨디션 체크', '하루 첫 활동 전에 "어젯밤 잘 잤나요?" 묻기', slp),
+      row('예상하기', '활동 후 결과 보기 전에 "어땠던 것 같아요?" 묻기', prd),
       h('label', { class: 'fld' }, h('span', null, '리포트 머리말'), ac),
       h('label', { class: 'fld' }, h('span', null, '관리 비밀번호 바꾸기'), pin),
-      h('button', { class: 'btn pri lg', onclick: () => { S.settings.academy = ac.value.trim(); S.settings.voice = voice.checked; S.settings.sound = sound.checked; if (pin.value) { if (!/^\d{4,8}$/.test(pin.value)) { toast('비밀번호는 숫자 4~8자리예요.'); return; } S.settings.pin = pin.value; pin.value = ''; } save(); toast('저장했어요.'); } }, '설정 저장'));
+      h('button', { class: 'btn pri lg', onclick: () => { S.settings.academy = ac.value.trim(); S.settings.voice = voice.checked; S.settings.sound = sound.checked; S.settings.sleepCheck = slp.checked; S.settings.predict = prd.checked; if (pin.value) { if (!/^\d{4,8}$/.test(pin.value)) { toast('비밀번호는 숫자 4~8자리예요.'); return; } S.settings.pin = pin.value; pin.value = ''; } save(); toast('저장했어요.'); } }, '설정 저장'));
   }
   function restore(file) {
     if (!file) return;
@@ -670,8 +723,16 @@
           li('자동 난이도 · ', '정확도 90% 이상이면서 속도 기준을 넘으면 한 단계 오르고, 75% 아래면 내려가요. 늘 “조금 어려운” 수준을 유지해요.'),
           li('계단식 기억 · ', '숫자·위치 기억은 맞히면 한 자리 늘고 틀리면 한 자리 줄어요.'))),
       section(`활동 ${GAMES.length}가지`, h('div', { class: 'gd-wrap' }, dom('ps'), dom('wm'), dom('ef'))),
+      section('생각하는 힘을 키우려면', h('p', { class: 'muted small' }, '두뇌 훈련만으로 머리가 좋아진다고 약속하지 않습니다. 연구로 얼마나 확인됐는지 함께 적습니다.'),
+        h('ul', { class: 'evid' }, [
+          ['strong', '근거 탄탄함', '충분히 자기', '잠이 부족하면 주의력과 작업기억이 떨어진다는 연구가 많습니다. 초등학생은 하루 9~12시간이 권장됩니다(미국수면의학회).'],
+          ['strong', '근거 탄탄함', '배움 이어 가기', '학교 교육을 더 받을수록 인지 점수가 오른다는 대규모 분석이 있습니다(Ritchie & Tucker-Drob, 2018). 독서와 수업이 기본입니다.'],
+          ['mid', '근거 중간', '몸을 움직이기', '꾸준한 신체 활동이 아이들의 주의력·실행기능에 도움이 된다는 연구가 있으나 효과 크기는 연구마다 다릅니다.'],
+          ['low', '근거 제한적', '두뇌 훈련 게임(이 앱 포함)', '연습한 과제와 비슷한 과제는 좋아지지만, 성적·지능처럼 넓게 옮겨 간다는 근거는 약합니다(Melby-Lervåg 외, 2016). 습관과 자기 점검 연습으로 써 주세요.'],
+          ['own', '내 기록에서', '예상과 결과 비교하기', '활동마다 "어땠던 것 같아요?"를 먼저 고르고 결과와 비교해요. 내 판단을 점검하는 힘(메타인지)을 기릅니다.']
+        ].map(([c, badge, t, d]) => h('li', null, h('div', { class: 'row between' }, h('b', null, t), h('span', { class: 'ev ' + c }, badge)), h('p', null, d))))),
       section('잘 쓰는 법', h('ol', { class: 'plain num' },
-        li('같은 시간, 같은 자리 · ', '숙제 전 10분처럼 시간을 정해 두면 습관이 돼요.'),
+        li('같은 시간, 같은 자리 · ', '숙제 전처럼 시간을 정해 두면 습관이 돼요.'),
         li('작전 먼저 · ', '활동마다 나오는 작전(묶어 외우기, 속으로 말하기)을 써 보게 하세요. 전략을 고르는 것 자체가 실행기능 연습이에요.'),
         li('칭찬은 정확도와 꾸준함에 · ', '점수보다 “끝까지 집중했다”, “연속 5일”을 칭찬해 주세요.'),
         li('첫 주는 맞추는 기간 · ', '레벨이 맞을 때까지 1주 정도 걸려요. 너무 쉽거나 어려우면 관리에서 레벨을 조정하세요.'),

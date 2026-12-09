@@ -1,7 +1,7 @@
 /* 브레인 루틴 오프라인 지원
  * 인터넷이 되면 항상 최신 파일을 먼저 받고(그리고 저장해 두고), 인터넷이 없을 때만 저장본을 씁니다.
  * 그래서 새 버전을 올리면 다음에 열 때 바로 바뀝니다. 파일을 고치면 VERSION과 app.js의 APP_VERSION을 함께 올려 주세요. */
-const VERSION = 'br-v7';
+const VERSION = 'br-v8';
 const SHELL = ['./', 'index.html', 'app.js', 'games.js', 'ui.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-64.png'];
 
 self.addEventListener('install', e => {
