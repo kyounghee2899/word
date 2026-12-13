@@ -19,6 +19,8 @@ window.BR_UI = (function () {
     wordsearch: '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><rect x="6.2" y="9.3" width="11.6" height="5.4" rx="2.7"/><path d="M7 6.5h.01M12 6.5h.01M17 6.5h.01M7 17.5h.01M12 17.5h.01M17 17.5h.01" stroke-width="2.6"/>',
     oddfind: '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><path d="M7.5 8h.01M12 8h.01M16.5 8h.01M7.5 12h.01M16.5 12h.01M7.5 16h.01M12 16h.01M16.5 16h.01" stroke-width="2.6"/><circle cx="12" cy="12" r="2.6"/>',
     findme: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/>',
+    wsmulti: '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><path d="M7 8.5h5M7 12h8M7 15.5h4"/><circle cx="17" cy="8.5" r="1.2" fill="currentColor"/><circle cx="17.5" cy="15.5" r="1.2" fill="currentColor"/>',
+    readorg: '<path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 11h6M9 14.5h6M9 18h3"/>',
     home: '<path d="M3.5 10.5 12 3.8l8.5 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-4v-6h-6v6H5A1.5 1.5 0 0 1 3.5 19z"/>',
     apps: '<rect x="3.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2.2"/>',
     chart: '<path d="M5 19.5v-7M12 19.5V5M19 19.5v-10"/>',
