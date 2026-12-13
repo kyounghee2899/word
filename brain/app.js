@@ -4,7 +4,7 @@
   const { list: GAMES, byId: GAME, DOMAINS, h } = window.BR_GAMES;
   const UI = window.BR_UI;
   const KEY = 'brainRoutine.v1';
-  const APP_VERSION = '2026.12.13';   // 화면에 보이는 버전(고칠 때마다 올림)
+  const APP_VERSION = '2026.12.13b';   // 화면에 보이는 버전(고칠 때마다 올림)
   const $app = document.getElementById('app');
   const DCOL = { ps: 'var(--ps)', wm: 'var(--wm)', ef: 'var(--ef)' };
   const GRADES = ['7세', '초1', '초2', '초3', '초4', '초5', '초6', '중1+'];
@@ -195,7 +195,7 @@
     const add = () => { const n = name.value.trim(); if (!n) { name.focus(); name.classList.add('shake'); setTimeout(() => name.classList.remove('shake'), 400); return; } newProfile(n, grade, color); go('home'); };
     name.addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
     screen('onboard',
-      h('div', { class: 'ob-hero' }, hero, h('h1', null, '브레인 루틴'), h('p', null, '하루 10분, 생각하는 힘을 키우는 두뇌 루틴')),
+      h('div', { class: 'ob-hero' }, hero, h('h1', null, '브레인 루틴'), h('p', null, '하루 20분, 생각하는 힘을 키우는 두뇌 루틴')),
       h('section', { class: 'card ob-form' },
         h('label', { class: 'fld' }, h('span', null, '이름'), name),
         h('div', { class: 'fld' }, h('span', null, '학년'), gradeRow),
