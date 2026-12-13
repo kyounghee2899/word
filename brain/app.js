@@ -51,9 +51,9 @@
   function pool(p, d) { return GAMES.filter(g => g.domain === d && !p.exclude.includes(g.id)).map(g => g.id); }
   // 매일 꼭 하는 활동: 순서대로 낱말 찾기(주의집중·행동 억제). 관리에서 끄면 빠집니다.
   const FEATURED = 'wordsearch';
-  const FEATURED2 = 'readorg';   // 읽고 정리하기: 이틀에 한 번 고정
+  const FEATURED2 = 'readorg';   // 읽고 정리하기: 매일 고정
   const DEFAULT_SIZE = 7;
-  const SIZES = [[4, '4개', '9~12분'], [5, '5개', '11~14분'], [6, '6개', '13~17분'], [7, '7개', '15~20분']];
+  const SIZES = [[4, '4개', '12~15분'], [5, '5개', '15~18분'], [6, '6개', '17~21분'], [7, '7개', '20~25분']];
   // 활동별 대략 걸리는 시간(분, 설명 화면 포함)
   const MIN = { symbol: 1.5, coding: 1.5, compare: 1.5, digits: 2.5, grid: 2.5, nback: 1.8, stroop: 1.3, switch: 1.5, gonogo: 1.5, trail: 2, hanoi: 3.5, tiles: 4, wordsearch: 3.5, oddfind: 2.5, findme: 3, wsmulti: 3.5, readorg: 5 };
   const sizeOf = p => Math.min(7, Math.max(4, p.size || DEFAULT_SIZE));
@@ -61,12 +61,14 @@
     const n = Object.keys(p.days).filter(k => k !== today() && (p.days[k].done || []).length).length;
     const size = sizeOf(p), feat = !p.exclude.includes(FEATURED);
     const ps = pool(p, 'ps'), wm = pool(p, 'wm'), efAll = pool(p, 'ef');
-    const feat2 = !p.exclude.includes(FEATURED2) && n % 2 === 0;
+    const feat2 = !p.exclude.includes(FEATURED2);
     const ef = efAll.filter(x => x !== FEATURED && x !== FEATURED2).length ? efAll.filter(x => x !== FEATURED && x !== FEATURED2) : efAll;
     const plan = [];
     const take = (arr, i) => { if (!arr.length) return; const left = arr.filter(x => !plan.includes(x)); if (left.length) plan.push(left[i % left.length]); };
     // 기본: 처리속도 1 + 작업기억 1 + 실행기능 1 + 낱말 찾기(매일)
-    take(ps, n); take(wm, n); take(ef, n);
+    const reserved = (feat ? 1 : 0) + (feat2 ? 1 : 0);   // 매일 고정 활동 자리를 먼저 비워 둠
+    take(ps, n); take(wm, n);
+    if (plan.length + reserved < size) take(ef, n);
     if (feat) plan.push(FEATURED);
     if (feat2) plan.push(FEATURED2);
     // 늘린 만큼: 작업기억/실행기능(번갈아) → 처리속도 → 나머지 영역 → 실행기능
@@ -599,7 +601,7 @@
       L.push(`■ 스스로 평가: ${moods.length}일 중 '어려웠어요' ${hard}일` + (hard >= Math.ceil(moods.length / 2) ? ' — 난이도를 한 단계 낮추어 자신감을 먼저 다지는 것을 권합니다.' : ''));
     }
     L.push('');
-    L.push(w.comp >= 5 ? '꾸준한 참여가 가장 큰 성과입니다. 같은 시간에 루틴을 이어 갈 수 있도록 격려해 주세요.' : '주 5일 이상, 같은 시간대 참여를 권장합니다. 하루 15~20분이면 충분합니다.');
+    L.push(w.comp >= 5 ? '꾸준한 참여가 가장 큰 성과입니다. 같은 시간에 루틴을 이어 갈 수 있도록 격려해 주세요.' : '주 5일 이상, 같은 시간대 참여를 권장합니다. 하루 20~25분이면 충분합니다.');
     L.push('※ 본 리포트는 연습 기록이며 지능·발달 검사 결과가 아닙니다.');
     return L.join('\n').replace(/\n{3,}/g, '\n\n');
   }
@@ -698,7 +700,7 @@
       h('button', { class: 'btn pri lg wide', onclick: () => copyText(rep) }, ic('copy', 18), '리포트 복사 (카톡에 붙여 넣기)'),
       h('div', { class: 'sub-h' }, '기본 정보'),
       h('div', { class: 'form' }, h('label', { class: 'fld' }, h('span', null, '이름'), name), h('div', { class: 'fld' }, h('span', null, '학년'), gradeRow), h('div', { class: 'fld' }, h('span', null, '브레니 색깔'), colorRow)),
-      h('div', { class: 'sub-h' }, '하루 루틴 길이'), sizeRow, h('p', { class: 'fine' }, '“순서대로 낱말 찾기”는 매일 들어가고, 나머지는 영역을 골고루 돌아가며 채워요.'),
+      h('div', { class: 'sub-h' }, '하루 루틴 길이'), sizeRow, h('p', { class: 'fine' }, '“순서대로 낱말 찾기”와 “읽고 정리하기”는 매일 들어가고, 나머지는 영역을 골고루 돌아가며 채워요.'),
       h('div', { class: 'sub-h' }, '루틴에 넣을 활동'),
       h('p', { class: 'fine' }, '끄면 오늘의 루틴에서 빠져요(자유 연습에는 남아요). 영역마다 하나 이상은 켜 두세요.'),
       h('div', { class: 'tg-list' }, ex.map(([g, c]) => h('label', { class: 'set-row' }, h('span', { class: 'tg-n' }, tile(g.id, 30), h('b', null, g.name)), c))),
@@ -729,10 +731,10 @@
     shell(
       h('header', { class: 'top' }, h('div', null, h('p', { class: 'top-date' }, '보호자 · 선생님이 먼저 읽어 주세요'), h('h1', null, '안내'))),
       section('하루 루틴은 이렇게 돌아가요',
-        h('div', { class: 'flow' }, [['ps', '처리속도 2'], ['wm', '작업기억 2'], ['ef', '실행기능 2'], ['ws', '낱말 찾기 매일']].map(([d, t], i) => h('div', { class: 'flow-s ' + d }, h('b', null, i + 1), t))),
+        h('div', { class: 'flow' }, [['ps', '처리속도'], ['wm', '작업기억'], ['ef', '실행기능'], ['ws', '낱말 찾기·읽고 정리하기 매일']].map(([d, t], i) => h('div', { class: 'flow-s ' + d }, h('b', null, i + 1), t))),
         h('ul', { class: 'plain' },
-          li('하루 15~20분 · ', '활동 하나는 1~4분이고, 하루 7개가 기본이에요(관리에서 4~7개로 조절).'),
-          li('골고루 · ', '“순서대로 낱말 찾기”는 주의집중·행동 억제 연습이라 매일 들어가고, 나머지는 연습한 날 수에 따라 돌아가며 나와요.'),
+          li('하루 20~25분 · ', '활동 하나는 1~7분이고, 하루 7개가 기본이에요(관리에서 4~7개로 조절).'),
+          li('골고루 · ', '“순서대로 낱말 찾기”(주의집중·행동 억제)와 “읽고 정리하기”(정보 정리·실수 줄이기)는 매일 들어가고, 나머지는 돌아가며 나와요.'),
           li('자동 난이도 · ', '정확도 90% 이상이면서 속도 기준을 넘으면 한 단계 오르고, 75% 아래면 내려가요. 늘 “조금 어려운” 수준을 유지해요.'),
           li('계단식 기억 · ', '숫자·위치 기억은 맞히면 한 자리 늘고 틀리면 한 자리 줄어요.'))),
       section(`활동 ${GAMES.length}가지`, h('div', { class: 'gd-wrap' }, dom('ps'), dom('wm'), dom('ef'))),
