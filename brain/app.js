@@ -11,7 +11,7 @@
   const COLORS = Object.keys(UI.PALETTE);
 
   /* ---------- 저장 ---------- */
-  const blank = () => ({ v: 1, profiles: [], cur: null, settings: { sound: true, voice: false, pin: '0000', academy: '', sleepCheck: true, predict: true } });
+  const blank = () => ({ v: 1, profiles: [], cur: null, settings: { sound: true, voice: false, pin: '0000', academy: '', sleepCheck: true, predict: true, autoNext: true } });
   let S;
   try { S = JSON.parse(localStorage.getItem(KEY)) || blank(); } catch (e) { S = blank(); }
   S.settings = Object.assign(blank().settings, S.settings || {});
@@ -148,11 +148,15 @@
     const items = [['home', 'home', '오늘'], ['free', 'apps', '연습'], ['records', 'chart', '기록'], ['teacher', 'user', '관리'], ['guide', 'book', '안내']];
     return h('nav', { class: 'tabs' }, h('div', { class: 'tabs-in' }, items.map(([v, icn, t]) => h('button', { class: view === v ? 'on' : '', 'aria-label': t, onclick: () => go(v) }, ic(icn, 22), h('span', null, t)))));
   }
+  let autoTimer = null;   // 자동 시작·이어 하기 카운트다운
+  const clearAuto = () => { if (autoTimer) { clearInterval(autoTimer); autoTimer = null; } };
   function shell(...kids) {
+    clearAuto();
     $app.replaceChildren(h('main', { class: 'page enter' }, ...kids), nav());
     window.scrollTo(0, 0);
   }
   function screen(cls, ...kids) {
+    clearAuto();
     $app.replaceChildren(h('main', { class: 'page enter ' + (cls || '') }, ...kids));
     window.scrollTo(0, 0);
   }
@@ -209,7 +213,9 @@
     const p = cur();
     if (!p) return onboarding();
     p.color = p.color || 'pink';
-    const r = todayRec(p); save();
+    const r = todayRec(p);
+    if (!r.openAt) r.openAt = Date.now();   // 시작까지 걸린 시간을 재기 위한 기준
+    save();
     const doneN = r.plan.filter(g => r.done.includes(g)).length, total = r.plan.length;
     const nextG = r.plan.find(g => !r.done.includes(g));
     const st = streak(p), allDone = isComplete(r);
@@ -234,8 +240,9 @@
         h('span', { class: 'eyebrow' }, allDone ? '오늘 루틴 완료' : '오늘의 루틴'),
         h('h2', null, allDone ? '멋져요! 내일 또 만나요' : doneN ? `${total - doneN}개만 더 하면 끝!` : `${total}개 · 약 ${Math.round(r.plan.reduce((a, g) => a + (MIN[g] || 2), 0))}분`),
         h('div', { class: 'pill-row' }, h('span', { class: 'pill flame' }, ic('flame', 15), `${st}일 연속`), h('span', { class: 'pill' }, `${doneN}/${total} 완료`), r.sleep === 'low' ? h('span', { class: 'pill' }, '😴 잠이 부족한 날') : null),
+        !allDone && nextG && !doneN ? h('p', { class: 'first-step' }, `첫 활동 「${GAME[nextG].name}」${eun(GAME[nextG].name)} ${GAME[nextG].sec ? Math.ceil(GAME[nextG].sec / 60) : Math.max(1, Math.round(MIN[nextG] || 2))}분이면 끝나요!`) : null,
         !allDone && nextG
-          ? h('button', { class: 'btn white lg', onclick: () => intro(nextG, true) }, ic('play', 18), doneN ? '이어서 하기' : '루틴 시작')
+          ? h('button', { class: 'btn white lg', onclick: () => intro(nextG, true) }, ic('play', 18), doneN ? '이어서 하기' : '바로 시작')
           : h('button', { class: 'btn white lg', onclick: () => go('free') }, '더 연습하기')),
       h('div', { class: 'hero-r', html: ringHtml }));
 
@@ -278,10 +285,22 @@
       h('p', { class: 'fine center' }, '초등학생은 하루 9~12시간 자는 것이 권장돼요. (미국수면의학회 권고)'),
       h('button', { class: 'link center-link', onclick: () => { r.sleep = 'skip'; save(); then(); } }, '건너뛰기'));
   }
-  function intro(gid, fromRoutine) {
+  function intro(gid, fromRoutine, full) {
     { const p0 = cur(), r0 = p0 && todayRec(p0); if (fromRoutine && S.settings.sleepCheck && r0 && !r0.sleep) return sleepCheck(() => intro(gid, fromRoutine)); }
     const g = GAME[gid], p = cur(), st = ensureInit(p, gid);
     const last = p.sessions.filter(s => s.g === gid).slice(-1)[0];
+    // 해 본 활동은 설명을 줄이고 3초 뒤 바로 시작(시작 문턱 낮추기)
+    if (fromRoutine && last && !full && S.settings.autoNext) {
+      let n = 3;
+      const go3 = h('button', { class: 'btn pri xl wide', onclick: () => play(gid, fromRoutine) }, ic('play', 20), h('span', null, `${n}초 뒤 시작`));
+      screen('intro quick ' + g.domain,
+        h('div', { class: 'bar-top' }, h('button', { class: 'icon-btn', 'aria-label': '돌아가기', onclick: () => go(view) }, ic('back', 20))),
+        h('div', { class: 'intro-hero' }, tile(gid, 84), h('h1', null, g.name), h('div', { class: 'pill-row center' }, domChip(g.domain), h('span', { class: 'pill' }, `Lv.${st.level}`))),
+        h('section', { class: 'card tip' }, h('span', { class: 'tip-ic', html: UI.svg('bulb', 20) }), h('div', null, h('b', null, '오늘의 작전'), h('p', null, g.tip))),
+        h('div', { class: 'sticky-go' }, go3, h('button', { class: 'link center-link', onclick: () => intro(gid, fromRoutine, true) }, '설명 다시 보기')));
+      autoTimer = setInterval(() => { n--; if (n <= 0) { clearAuto(); play(gid, fromRoutine); } else go3.lastChild.textContent = `${n}초 뒤 시작`; }, 1000);
+      return;
+    }
     const dur = g.sec ? `${g.sec}초` : gid === 'hanoi' || gid === 'tiles' || gid === 'wordsearch' || gid === 'findme' || gid === 'wsmulti' ? '2~4분' : gid === 'readorg' ? '4~7분' : gid === 'oddfind' ? '1~3분' : gid === 'trail' ? '1~2분' : '약 2분';
     const lvDots = h('div', { class: 'lvdots', 'aria-label': `레벨 ${st.level} / ${g.max}` }, [...Array(g.max)].map((_, i) => h('i', { class: i < st.level ? 'on' : '' })));
     screen('intro ' + g.domain,
@@ -297,6 +316,7 @@
 
   /* ---------- 활동 실행 ---------- */
   let active = null;
+  const CAP_HUD = new Set(['readorg', 'tiles', 'hanoi', 'wordsearch', 'wsmulti', 'trail', 'oddfind', 'findme']);
   function play(gid, fromRoutine) {
     const g = GAME[gid], p = cur(), st = ensureInit(p, gid);
     if (st.level > g.max) st.level = g.max;
@@ -305,15 +325,27 @@
     const hudBar = h('i'), hudLbl = h('span', { class: 'hud-l' }), hudScore = h('span', { class: 'hud-s' });
     const stage = h('div', { class: 'stage' });
     const overlay = h('div', { class: 'overlay' });
-    const quit = h('button', { class: 'icon-btn', 'aria-label': '그만하기', onclick: () => { if (confirm('그만할까요? 이번 기록은 저장되지 않아요.')) abort(); } }, ic('close', 20));
+    { const r0 = todayRec(p); if (fromRoutine && !r0.startAt) { r0.startAt = Date.now(); save(); } }
+    let lastFrac = null, halfShown = false, wrongRun = 0;
+    const quitOv = h('div', { class: 'quit-ov' });
+    const askQuit = () => {   // 바로 끝내지 않고 얼마나 왔는지 보여 주며 한 번 더 권함
+      const pct = lastFrac == null || CAP_HUD.has(gid) ? null : Math.round((1 - lastFrac) * 100);
+      quitOv.replaceChildren(h('div', { class: 'quit-box' }, h('span', { html: UI.mascot('calm', p.color || 'pink', 90) }),
+        h('b', null, pct != null && pct >= 20 ? `벌써 ${pct}% 했어요!` : '조금만 더 해 볼까요?'),
+        h('p', null, '힘들면 천천히 해도 괜찮아요. 끝까지 하면 오늘 기록이 남아요.'),
+        h('button', { class: 'btn pri lg wide', onclick: () => quitOv.classList.remove('on') }, '계속하기 💪'),
+        h('button', { class: 'link center-link', onclick: () => { const r0 = todayRec(p); r0.quits = (r0.quits || 0) + 1; save(); abort(); } }, '그만하기 (기록이 저장되지 않아요)')));
+      quitOv.classList.add('on');
+    };
+    const quit = h('button', { class: 'icon-btn', 'aria-label': '그만하기', onclick: askQuit }, ic('close', 20));
     const wrap = h('div', { class: 'play ' + g.domain },
       h('div', { class: 'play-top' }, quit,
         h('div', { class: 'play-title' }, h('b', null, g.name), h('small', null, `Lv.${st.level}`)),
         h('div', { class: 'hud-pills' }, hudLbl, hudScore)),
       h('div', { class: 'hud' }, hudBar),
-      stage, overlay);
+      stage, overlay, quitOv);
     $app.replaceChildren(wrap);
-    const onKey = e => { if (!alive) return; if (e.key === 'Escape') { quit.click(); return; } keyFns.forEach(f => f(e)); };
+    const onKey = e => { if (!alive) return; if (e.key === 'Escape') { quitOv.classList.contains('on') ? quitOv.classList.remove('on') : askQuit(); return; } keyFns.forEach(f => f(e)); };
     document.addEventListener('keydown', onKey);
     const cleanups = [];
     const cleanup = () => { alive = false; cleanups.forEach(f => { try { f(); } catch (e) { } }); timers.forEach(clearTimeout); ivs.forEach(clearInterval); document.removeEventListener('keydown', onKey); keyFns = []; try { speechSynthesis.cancel(); } catch (e) { } active = null; };
@@ -327,7 +359,7 @@
       every(fn, ms) { const id = setInterval(() => { if (alive) fn(); }, ms); ivs.push(id); return id; },
       wait(ms) { return new Promise(res => ctx.later(res, ms)); },
       hud(o) {
-        if (o.frac != null) { const f = Math.max(0, Math.min(1, o.frac)); hudBar.style.width = f * 100 + '%'; hudBar.classList.toggle('low', !!(g.sec && f < 0.17)); }
+        if (o.frac != null) { const f = Math.max(0, Math.min(1, o.frac)); hudBar.style.width = f * 100 + '%'; hudBar.classList.toggle('low', !!(g.sec && f < 0.17)); if (!CAP_HUD.has(gid) && lastFrac != null && lastFrac > 0.5 && f <= 0.5 && !halfShown) { halfShown = true; ctx.msg('반 왔어요! 조금만 더 🔥', 1000, 'combo'); } lastFrac = f; }
         if (o.label != null) hudLbl.textContent = o.label;
         if (o.score != null) { hudScore.textContent = '★ ' + o.score; hudScore.classList.add('on'); }
       },
@@ -335,6 +367,8 @@
         stage.classList.remove('fb-ok', 'fb-bad'); void stage.offsetWidth;
         stage.classList.add(ok ? 'fb-ok' : 'fb-bad');
         combo = ok ? combo + 1 : 0;
+        wrongRun = ok ? 0 : wrongRun + 1;
+        if (wrongRun === 3) { wrongRun = 0; ctx.msg('괜찮아요! 천천히, 정확하게 💪', 1300, 'enc'); }
         if (ok && combo > 0 && combo % 5 === 0) ctx.msg(`${combo}연속 정답!`, 700, 'combo');
         ok ? sfx.ok() : sfx.bad();
         if (!ok && navigator.vibrate) try { navigator.vibrate(35); } catch (e) { }
@@ -408,7 +442,16 @@
     const score = h('div', { class: 'res-score' });
     const actions = h('div', { class: 'res-actions' });
     if (routineDone) actions.append(h('button', { class: 'btn pri xl wide', onclick: () => doneView() }, ic('trophy', 20), '오늘 루틴 완료!'));
-    else if (fromRoutine && nextG) actions.append(h('button', { class: 'btn pri xl wide next-btn', onclick: () => intro(nextG, true) }, tile(nextG, 30), h('span', null, h('small', null, '다음 활동'), GAME[nextG].name), ic('next', 20)));
+    else if (fromRoutine && nextG) {
+      const lbl = h('small', null, '다음 활동');
+      actions.append(h('button', { class: 'btn pri xl wide next-btn', onclick: () => intro(nextG, true) }, tile(nextG, 30), h('span', null, lbl, GAME[nextG].name), ic('next', 20)));
+      if (S.settings.autoNext) {   // 멈추는 지점을 줄이려고 8초 뒤 자동으로 이어 감
+        let n = 8; lbl.textContent = `다음 활동 · ${n}초 뒤 자동 시작`;
+        const pause = h('button', { class: 'link center-link', onclick: () => { clearAuto(); lbl.textContent = '다음 활동'; pause.remove(); } }, '잠깐 쉬기');
+        actions.append(pause);
+        setTimeout(() => { autoTimer = setInterval(() => { n--; if (n <= 0) { clearAuto(); intro(nextG, true); } else lbl.textContent = `다음 활동 · ${n}초 뒤 자동 시작`; }, 1000); }, 0);
+      }
+    }
     actions.append(h('div', { class: 'row2' }, h('button', { class: 'btn soft lg', onclick: () => play(gid, fromRoutine) }, '한 번 더'), h('button', { class: 'btn soft lg', onclick: () => go(view) }, '홈으로')));
     const statTile = (icn, label, val) => h('div', { class: 'stat' }, ic(icn, 18), h('small', null, label), h('b', null, val));
     screen('result ' + g.domain,
@@ -426,6 +469,8 @@
     UI.countUp(score, s.label);
     if (s.delta > 0) { sfx.fan(); UI.confetti(70); }
   }
+  const eun = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return c >= 0 && c <= 11171 && c % 28 ? '은' : '는'; };
+  const fmtSec = t => t < 60 ? `${t}초` : `${Math.floor(t / 60)}분 ${t % 60}초`;
   function doneView() {
     const p = cur(), r = todayRec(p);
     r.celebrated = true; save();
@@ -439,7 +484,10 @@
     screen('done',
       h('div', { class: 'done-hero' }, h('div', { class: 'done-halo' }, mascotEl('cheer', p.color, 150, 'bounce')),
         h('h1', null, '오늘 루틴 완료!'), h('p', null, longDate(today())),
-        h('div', { class: 'pill-row center' }, h('span', { class: 'pill flame big' }, ic('flame', 16), `${streak(p)}일 연속`), ups ? h('span', { class: 'pill gold big' }, ic('trophy', 16), `레벨 업 ${ups}개`) : null)),
+        h('div', { class: 'pill-row center' }, h('span', { class: 'pill flame big' }, ic('flame', 16), `${streak(p)}일 연속`), ups ? h('span', { class: 'pill gold big' }, ic('trophy', 16), `레벨 업 ${ups}개`) : null),
+        h('div', { class: 'grit' },
+          r.startAt && r.openAt ? h('div', null, h('small', null, '시작까지'), h('b', null, fmtSec(Math.round((r.startAt - r.openAt) / 1000)))) : null,
+          h('div', null, h('small', null, (r.quits || 0) ? '그만두려다가' : '끝까지'), h('b', null, (r.quits || 0) ? '다시 돌아와 해냈어요 👏' : '해냈어요 🏅')))),
       section('오늘 한 활동', h('ul', { class: 'done-list' }, ses.map(s => h('li', null, tile(s.g, 36), h('span', { class: 'dl-n' }, GAME[s.g].name), h('b', null, s.label), s.delta > 0 ? h('em', { class: 'up' }, '▲') : null)))),
       section('오늘 루틴은 어땠나요?', pickRow([['happy', '쉬웠어요'], ['calm', '딱 좋았어요'], ['tired', '어려웠어요']], 'mood'),
         h('h3', { class: 'sub-h' }, '집중은 어땠나요?'), pickRow([[null, '끝까지 집중했어요'], [null, '중간에 딴생각했어요']], 'focus'),
@@ -571,6 +619,11 @@
         L.push(`■ 보완: ${DOMAINS[weak].name} — ${HOME_TIP[weak]}`);
       } else L.push(`■ 영역 간 차이(${gap.toFixed(1)}점)가 크지 않아 강점·보완을 따로 말하지 않습니다. 고르게 연습하고 있습니다.`);
     } else L.push('■ 강점·보완은 영역마다 기록이 3회 이상 쌓이면 알려 드립니다.');
+    // 시작과 끈기(과제 시작·지속)
+    const lat = w.days.map(d => p.days[d]).filter(x => x && x.startAt && x.openAt).map(x => Math.round((x.startAt - x.openAt) / 1000));
+    const quitsW = w.days.reduce((a, d) => a + ((p.days[d] && p.days[d].quits) || 0), 0);
+    const gritDays = w.days.filter(d => isComplete(p.days[d]) && !((p.days[d] || {}).quits)).length;
+    if (lat.length) L.push(`■ 시작과 끈기: 앱을 열고 시작하기까지 평균 ${fmtSec(Math.round(lat.reduce((a, b) => a + b, 0) / lat.length))}(가장 빠른 날 ${fmtSec(Math.min(...lat))}) · 그만두기 ${quitsW}번 · 한 번도 그만두지 않고 끝낸 날 ${gritDays}일`);
     // 읽고 정리하기: 실수 종류
     const ro = w.ses.filter(x => x.g === 'readorg');
     if (ro.length) {
@@ -659,16 +712,17 @@
   function settingsForm() {
     const ac = h('input', { class: 'inp', placeholder: '리포트 머리말 (예: 학원 이름, 비워도 됨)', value: S.settings.academy || '' });
     const pin = h('input', { class: 'inp', placeholder: '새 비밀번호 (숫자 4~8자리)', inputmode: 'numeric', maxlength: 8, type: 'password' });
-    const voice = toggle(S.settings.voice), sound = toggle(S.settings.sound), slp = toggle(S.settings.sleepCheck !== false), prd = toggle(S.settings.predict !== false);
+    const voice = toggle(S.settings.voice), sound = toggle(S.settings.sound), slp = toggle(S.settings.sleepCheck !== false), prd = toggle(S.settings.predict !== false), aut = toggle(S.settings.autoNext !== false);
     const row = (t, s, el) => h('label', { class: 'set-row' }, h('span', null, h('b', null, t), s ? h('small', null, s) : null), el);
     return h('div', { class: 'form' },
       row('효과음', '정답·오답 소리', sound),
       row('숫자 읽어 주기', '숫자 기억에서 기기 음성으로 읽기', voice),
       row('컨디션 체크', '하루 첫 활동 전에 "어젯밤 잘 잤나요?" 묻기', slp),
       row('예상하기', '활동 후 결과 보기 전에 "어땠던 것 같아요?" 묻기', prd),
+      row('자동으로 이어 하기', '해 본 활동은 3초 뒤 시작, 다음 활동은 8초 뒤 자동 시작', aut),
       h('label', { class: 'fld' }, h('span', null, '리포트 머리말'), ac),
       h('label', { class: 'fld' }, h('span', null, '관리 비밀번호 바꾸기'), pin),
-      h('button', { class: 'btn pri lg', onclick: () => { S.settings.academy = ac.value.trim(); S.settings.voice = voice.checked; S.settings.sound = sound.checked; S.settings.sleepCheck = slp.checked; S.settings.predict = prd.checked; if (pin.value) { if (!/^\d{4,8}$/.test(pin.value)) { toast('비밀번호는 숫자 4~8자리예요.'); return; } S.settings.pin = pin.value; pin.value = ''; } save(); toast('저장했어요.'); } }, '설정 저장'));
+      h('button', { class: 'btn pri lg', onclick: () => { S.settings.academy = ac.value.trim(); S.settings.voice = voice.checked; S.settings.sound = sound.checked; S.settings.sleepCheck = slp.checked; S.settings.predict = prd.checked; S.settings.autoNext = aut.checked; if (pin.value) { if (!/^\d{4,8}$/.test(pin.value)) { toast('비밀번호는 숫자 4~8자리예요.'); return; } S.settings.pin = pin.value; pin.value = ''; } save(); toast('저장했어요.'); } }, '설정 저장'));
   }
   function restore(file) {
     if (!file) return;
@@ -750,6 +804,7 @@
         li('같은 시간, 같은 자리 · ', '숙제 전처럼 시간을 정해 두면 습관이 돼요.'),
         li('작전 먼저 · ', '활동마다 나오는 작전(묶어 외우기, 속으로 말하기)을 써 보게 하세요. 전략을 고르는 것 자체가 실행기능 연습이에요.'),
         li('칭찬은 정확도와 꾸준함에 · ', '점수보다 “끝까지 집중했다”, “연속 5일”을 칭찬해 주세요.'),
+        li('시작을 돕기 · ', '시작이 어려운 아이는 “일단 첫 활동 1분만”으로 문턱을 낮춰 주세요. 해 본 활동은 3초 뒤 자동으로 시작하고, 다음 활동도 자동으로 이어집니다. 완료 화면의 “시작까지 걸린 시간”이 줄어드는 것을 함께 칭찬해 주세요.'),
         li('첫 주는 맞추는 기간 · ', '레벨이 맞을 때까지 1주 정도 걸려요. 너무 쉽거나 어려우면 관리에서 레벨을 조정하세요.'),
         li('피곤한 날은 짧게 · ', '억지로 길게 하기보다 짧게라도 매일이 나아요.'))),
       h('section', { class: 'card warnbox' }, h('div', { class: 'card-h' }, h('h2', null, '꼭 알아 두세요')),
