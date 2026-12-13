@@ -4,7 +4,7 @@
   const { list: GAMES, byId: GAME, DOMAINS, h } = window.BR_GAMES;
   const UI = window.BR_UI;
   const KEY = 'brainRoutine.v1';
-  const APP_VERSION = '2026.12.09';   // 화면에 보이는 버전(고칠 때마다 올림)
+  const APP_VERSION = '2026.12.13';   // 화면에 보이는 버전(고칠 때마다 올림)
   const $app = document.getElementById('app');
   const DCOL = { ps: 'var(--ps)', wm: 'var(--wm)', ef: 'var(--ef)' };
   const GRADES = ['7세', '초1', '초2', '초3', '초4', '초5', '초6', '중1+'];
@@ -51,21 +51,24 @@
   function pool(p, d) { return GAMES.filter(g => g.domain === d && !p.exclude.includes(g.id)).map(g => g.id); }
   // 매일 꼭 하는 활동: 순서대로 낱말 찾기(주의집중·행동 억제). 관리에서 끄면 빠집니다.
   const FEATURED = 'wordsearch';
+  const FEATURED2 = 'readorg';   // 읽고 정리하기: 이틀에 한 번 고정
   const DEFAULT_SIZE = 7;
   const SIZES = [[4, '4개', '9~12분'], [5, '5개', '11~14분'], [6, '6개', '13~17분'], [7, '7개', '15~20분']];
   // 활동별 대략 걸리는 시간(분, 설명 화면 포함)
-  const MIN = { symbol: 1.5, coding: 1.5, compare: 1.5, digits: 2.5, grid: 2.5, nback: 1.8, stroop: 1.3, switch: 1.5, gonogo: 1.5, trail: 2, hanoi: 3.5, tiles: 4, wordsearch: 3.5, oddfind: 2.5, findme: 3 };
+  const MIN = { symbol: 1.5, coding: 1.5, compare: 1.5, digits: 2.5, grid: 2.5, nback: 1.8, stroop: 1.3, switch: 1.5, gonogo: 1.5, trail: 2, hanoi: 3.5, tiles: 4, wordsearch: 3.5, oddfind: 2.5, findme: 3, wsmulti: 3.5, readorg: 5 };
   const sizeOf = p => Math.min(7, Math.max(4, p.size || DEFAULT_SIZE));
   function computePlan(p) {
     const n = Object.keys(p.days).filter(k => k !== today() && (p.days[k].done || []).length).length;
     const size = sizeOf(p), feat = !p.exclude.includes(FEATURED);
     const ps = pool(p, 'ps'), wm = pool(p, 'wm'), efAll = pool(p, 'ef');
-    const ef = efAll.filter(x => x !== FEATURED).length ? efAll.filter(x => x !== FEATURED) : efAll;
+    const feat2 = !p.exclude.includes(FEATURED2) && n % 2 === 0;
+    const ef = efAll.filter(x => x !== FEATURED && x !== FEATURED2).length ? efAll.filter(x => x !== FEATURED && x !== FEATURED2) : efAll;
     const plan = [];
     const take = (arr, i) => { if (!arr.length) return; const left = arr.filter(x => !plan.includes(x)); if (left.length) plan.push(left[i % left.length]); };
     // 기본: 처리속도 1 + 작업기억 1 + 실행기능 1 + 낱말 찾기(매일)
     take(ps, n); take(wm, n); take(ef, n);
     if (feat) plan.push(FEATURED);
+    if (feat2) plan.push(FEATURED2);
     // 늘린 만큼: 작업기억/실행기능(번갈아) → 처리속도 → 나머지 영역 → 실행기능
     const extras = [n % 2 ? wm : ef, ps, n % 2 ? ef : wm, ef, wm, ps];
     for (const arr of extras) { if (plan.length >= size) break; take(arr, n + 2 + plan.length); }
@@ -76,7 +79,7 @@
     if (!p.days[t]) p.days[t] = { plan: computePlan(p), done: [] };
     const r = p.days[t];
     // 아직 시작 전이면, 설정이 바뀐 경우(길이·매일 활동) 새 구성으로 다시 짬
-    if (!r.plan || !r.plan.length || (!(r.done || []).length && (r.plan.length !== computePlan(p).length || (!p.exclude.includes(FEATURED) && !r.plan.includes(FEATURED))))) r.plan = computePlan(p);
+    if (!r.plan || !r.plan.length || (!(r.done || []).length && (r.plan.length !== computePlan(p).length || (!p.exclude.includes(FEATURED) && !r.plan.includes(FEATURED)) || JSON.stringify(r.plan) !== JSON.stringify(computePlan(p))))) r.plan = computePlan(p);
     return r;
   }
   const isComplete = r => !!(r && r.plan && r.plan.length && r.plan.every(g => (r.done || []).includes(g)));
@@ -277,7 +280,7 @@
     { const p0 = cur(), r0 = p0 && todayRec(p0); if (fromRoutine && S.settings.sleepCheck && r0 && !r0.sleep) return sleepCheck(() => intro(gid, fromRoutine)); }
     const g = GAME[gid], p = cur(), st = ensureInit(p, gid);
     const last = p.sessions.filter(s => s.g === gid).slice(-1)[0];
-    const dur = g.sec ? `${g.sec}초` : gid === 'hanoi' || gid === 'tiles' || gid === 'wordsearch' || gid === 'findme' ? '2~4분' : gid === 'oddfind' ? '1~3분' : gid === 'trail' ? '1~2분' : '약 2분';
+    const dur = g.sec ? `${g.sec}초` : gid === 'hanoi' || gid === 'tiles' || gid === 'wordsearch' || gid === 'findme' || gid === 'wsmulti' ? '2~4분' : gid === 'readorg' ? '4~7분' : gid === 'oddfind' ? '1~3분' : gid === 'trail' ? '1~2분' : '약 2분';
     const lvDots = h('div', { class: 'lvdots', 'aria-label': `레벨 ${st.level} / ${g.max}` }, [...Array(g.max)].map((_, i) => h('i', { class: i < st.level ? 'on' : '' })));
     screen('intro ' + g.domain,
       h('div', { class: 'bar-top' }, h('button', { class: 'icon-btn', 'aria-label': '돌아가기', onclick: () => go(view) }, ic('back', 20))),
@@ -566,6 +569,16 @@
         L.push(`■ 보완: ${DOMAINS[weak].name} — ${HOME_TIP[weak]}`);
       } else L.push(`■ 영역 간 차이(${gap.toFixed(1)}점)가 크지 않아 강점·보완을 따로 말하지 않습니다. 고르게 연습하고 있습니다.`);
     } else L.push('■ 강점·보완은 영역마다 기록이 3회 이상 쌓이면 알려 드립니다.');
+    // 읽고 정리하기: 실수 종류
+    const ro = w.ses.filter(x => x.g === 'readorg');
+    if (ro.length) {
+      const LBL = { changed: '바뀐 정보 놓침', irrelevant: '관계없는 정보', not: '빼라는 것을 넣음', order: '순서 혼동', empty: '빠뜨림', wrong: '잘못 고름', missedAdd: '추가된 것 빠뜨림' };
+      const cnt = {}; ro.forEach(x => Object.entries((x.m && x.m.mistakes) || {}).forEach(([k, n]) => { cnt[k] = (cnt[k] || 0) + n; }));
+      const ok = ro.reduce((a, x) => a + (x.m.ok || 0), 0), tot = ro.reduce((a, x) => a + (x.m.n || 0), 0);
+      const top = Object.entries(cnt).sort((a, b) => b[1] - a[1]);
+      L.push(`■ 읽고 정리하기: ${ro.length}회, 정답 ${ok}/${tot}칸` + (top.length ? ` — 자주 한 실수: ${top.slice(0, 3).map(([k, n]) => `${LBL[k]} ${n}번`).join(', ')}` : ' — 실수 없음'));
+      if (top.length) L.push(`  · 가정에서: ${({ changed: '“처음에는/바뀌었다/대신” 같은 말에 밑줄을 긋고, 바뀐 뒤의 내용을 다시 말해 보게 해 주세요.', irrelevant: '“이 정보가 질문과 관계있나?”를 한 번 묻고 답하게 해 주세요.', not: '“하지 않아도/빼고/대신” 같은 말에 동그라미를 치게 해 주세요.', order: '“~전에/~다음에”가 나오면 손가락으로 순서를 짚으며 다시 말해 보게 해 주세요.', empty: '다 쓴 뒤 빈칸이 없는지 손가락으로 하나씩 짚는 습관을 들여 주세요.', missedAdd: '글을 끝까지 읽고, 마지막 문장에서 추가된 내용이 없는지 확인하게 해 주세요.', wrong: '답을 고른 뒤 글에서 근거 문장을 찾아 보여 달라고 해 주세요.' })[top[0][0]]}`);
+    }
     // 예상과 결과(메타인지)
     const pr = w.ses.filter(x => x.pred);
     if (pr.length >= 3) {
